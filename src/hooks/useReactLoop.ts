@@ -96,15 +96,9 @@ export function useReactLoop(
         )
         const nextCycle = nextWrapper ? slideBoxes(nextWrapper)[0] : null
         if (!first || !nextCycle) return null
-        const box = scroller.getBoundingClientRect()
         const firstBox = slideRect(scroller, first)
         const cycle = slideRect(scroller, nextCycle).left - firstBox.left
         if (cycle <= 0 || scroller.clientWidth === 0) return null
-        const css = getComputedStyle(scroller)
-        const left = parseFloat(css.scrollPaddingLeft) || 0
-        const right = parseFloat(css.scrollPaddingRight) || 0
-        const factor = align === "end" ? 1 : align === "center" ? 0.5 : 0
-        const origin = scroller.scrollLeft + firstBox.left - box.left - scroller.clientLeft
         const start = snapPosition(scroller, first)
         return { cycle, start }
       }
@@ -194,7 +188,9 @@ export function useReactLoop(
         wheelActive = true
         wheelSettled()
       }
-      const wheelScroll = () => { if (wheelActive) wheelSettled() }
+      const wheelScroll = () => {
+        if (wheelActive) wheelSettled()
+      }
       const touchStart = () => {
         touchDown = true
         window.clearTimeout(settleTimer)

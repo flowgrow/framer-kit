@@ -82,7 +82,9 @@ export function CarouselPreviewSettings({
   const nextOpacity = slideTransforms?.next?.opacity ?? 1
   const hasTransform = Boolean(previous || current || next)
   const hasOpacity = previousOpacity !== 1 || currentOpacity !== 1 || nextOpacity !== 1
-  const transformEnabled = slideTransforms?.enabled && (hasTransform || hasOpacity)
+  const singleSlideBy = !slideByAuto && (slideBy ?? 1) === 1
+  const transformEnabled =
+    singleSlideBy && Boolean(slideTransforms?.enabled) && (hasTransform || hasOpacity)
   useLayoutEffect(() => {
     if (!viewportSelector) return
     const scope = styleRef.current?.closest(boundary)
@@ -109,7 +111,8 @@ export function CarouselPreviewSettings({
     // while scrolling. Snap to untransformed markers that mirror each slide's layout box.
     const markers = new Map<HTMLElement, HTMLSpanElement>()
     const syncMarkers = () => {
-      if (!el.hasAttribute("data-kniff-snap-markers")) el.setAttribute("data-kniff-snap-markers", "")
+      if (!el.hasAttribute("data-kniff-snap-markers"))
+        el.setAttribute("data-kniff-snap-markers", "")
       const live = new Set(slides)
       for (const [slide, marker] of markers)
         if (!live.has(slide)) {
@@ -136,7 +139,8 @@ export function CarouselPreviewSettings({
           ["scroll-margin-right", slide.style.getPropertyValue("scroll-margin-right")],
         ]
         for (const [property, value] of values)
-          if (marker.style.getPropertyValue(property) !== value) marker.style.setProperty(property, value)
+          if (marker.style.getPropertyValue(property) !== value)
+            marker.style.setProperty(property, value)
       }
     }
     const position = el.style.position
@@ -329,8 +333,13 @@ ${boundary} ${viewport} {
   --kniff-bleed-page-span: 100vw;
 }`
     : ""
-  const ssrSlideWidth = "var(--kniff-slide-width, var(--kniff-first-slide-width, 0px))"
-  const ssrLastSlideWidth = "var(--kniff-slide-width, var(--kniff-last-slide-width, 0px))"
+  const fixedGroupCount = !slideByAuto ? Math.max(1, Math.floor(Number(slideBy) || 1)) : 1
+  const ssrGroupSpan =
+    fixedGroupCount > 1
+      ? `calc(${fixedGroupCount} * var(--kniff-slide-width, 0px) + ${fixedGroupCount - 1} * var(--kniff-gap, 0px))`
+      : "var(--kniff-slide-width, 0px)"
+  const ssrSlideWidth = `var(--kniff-first-slide-width, ${ssrGroupSpan})`
+  const ssrLastSlideWidth = `var(--kniff-last-slide-width, ${ssrGroupSpan})`
   const ssrFirstMargin =
     align !== "start"
       ? `max(0px, calc((100% - ${ssrSlideWidth}) * ${align === "end" ? 1 : 0.5}))`
@@ -455,7 +464,12 @@ ${viewport} {
     }
     > [data-kniff-ssr-loop-copy] {
       --kniff-lead-box: calc(100% - var(--kniff-pad-left, 0px) - var(--kniff-pad-right, 0px));
-      --kniff-lead-first: calc(var(--kniff-lead-box) * var(--kniff-ssr-first-pct, 0) + var(--kniff-ssr-first-px, 0px));
+      --kniff-lead-single: calc(var(--kniff-lead-box) * var(--kniff-ssr-first-pct, 0) + var(--kniff-ssr-first-px, 0px));
+      --kniff-lead-first: var(--kniff-first-slide-width, ${
+        fixedGroupCount > 1
+          ? `calc(${fixedGroupCount} * var(--kniff-lead-single) + ${fixedGroupCount - 1} * var(--kniff-gap, 0px))`
+          : "var(--kniff-lead-single)"
+      });
       --kniff-lead-x: ${ssrLeadX};
       display: flex !important;
       position: absolute !important;

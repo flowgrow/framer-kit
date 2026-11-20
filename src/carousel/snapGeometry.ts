@@ -129,6 +129,7 @@ export function dotSlides(viewport: HTMLElement): HTMLElement[] {
   const slides = slideBoxes(viewport).filter(
     (slide) =>
       (!slide.hasAttribute("data-kniff") || slide.hasAttribute("data-kniff-end-stop")) &&
+      slide.style.scrollSnapAlign !== "none" &&
       (!grouped || slide.hasAttribute("data-kniff-group")),
   )
   if (viewport.hasAttribute("data-kniff-loop")) return slides
