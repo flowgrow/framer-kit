@@ -219,11 +219,28 @@ function GallerySlide({
 function RamkaPortalImpl({
   items,
   config,
+  onPullStart,
 }: {
   items: RamkaMediaItem[]
   config: RamkaGalleryConfig
+  onPullStart?: () => void
 }) {
   const { activeIndex } = useLightboxContext()
+  const [contentEl, setContentEl] = React.useState<HTMLElement | null>(null)
+  const onPullStartRef = React.useRef(onPullStart)
+  onPullStartRef.current = onPullStart
+  React.useEffect(() => {
+    if (!contentEl || typeof MutationObserver === "undefined") return
+    let pulling = contentEl.hasAttribute("data-pulling")
+    if (pulling) onPullStartRef.current?.()
+    const observer = new MutationObserver(() => {
+      const next = contentEl.hasAttribute("data-pulling")
+      if (next && !pulling) onPullStartRef.current?.()
+      pulling = next
+    })
+    observer.observe(contentEl, { attributes: true, attributeFilter: ["data-pulling"] })
+    return () => observer.disconnect()
+  }, [contentEl])
   const custom = Boolean(items[activeIndex]?.slots?.content)
   const snug = config.layout === "peek"
   if (!items.length) return null
@@ -247,6 +264,7 @@ function RamkaPortalImpl({
         style={{ backgroundColor: config.backdropColor }}
       />
       <Lightbox.Content
+        ref={setContentEl}
         aria-label="Lightbox"
         pullToClose={config.pullToClose && !custom}
         className={classes(
