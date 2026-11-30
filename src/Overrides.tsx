@@ -31,6 +31,14 @@ export function withKniffLightboxTrigger(Component: ComponentType<any>): Compone
   return lightboxOverrides.withKniffLightboxTrigger(Component)
 }
 
+export function withKniffLightboxCaption(Component: ComponentType<any>): ComponentType<any> {
+  return lightboxOverrides.withKniffLightboxCaption(Component)
+}
+
+export function withKniffLightboxOnlyCaption(Component: ComponentType<any>): ComponentType<any> {
+  return lightboxOverrides.withKniffLightboxOnlyCaption(Component)
+}
+
 export function withKniffCarouselPreviousButton(Component: ComponentType<any>): ComponentType<any> {
   return carouselButtonOverrides.withKniffCarouselPreviousButton(Component)
 }
