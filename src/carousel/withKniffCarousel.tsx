@@ -20,7 +20,7 @@ import { RamkaLoopScope } from "../lightbox/galleryOverride.tsx"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { inlineAuthoredVariables } from "./authoredStyles.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.
-import { useAuthoredStyles } from "../hooks/useAuthoredStyles.ts"
+import { useAuthoredStyles, useGroupedAuthoredStyles } from "../hooks/useAuthoredStyles.ts"
 
 interface LayerProps {
   children?: ReactNode
@@ -28,37 +28,80 @@ interface LayerProps {
   style?: React.CSSProperties
 }
 
-function isSlideTargetElement(element: ReactElement<Record<string, unknown>>): boolean {
-  const p = element.props
+function isSsrVariantElement(element: ReactElement<Record<string, unknown>>): boolean {
   return (
-    typeof element.type === "string" ||
-    typeof p.className === "string" ||
-    "data-framer-name" in p
+    typeof element.props.className === "string" && /\bssr-variant\b/.test(element.props.className)
   )
 }
 
-function collectSlideClassNames(node: ReactNode, found: Set<string>, depth = 0): void {
+function isSlideTargetElement(element: ReactElement<Record<string, unknown>>): boolean {
+  if (isSsrVariantElement(element)) return false
+  const p = element.props
+  return (
+    typeof element.type === "string" || typeof p.className === "string" || "data-framer-name" in p
+  )
+}
+
+function isIgnoredSlideElement(node: ReactNode, depth = 0): boolean {
+  if (!isValidElement(node) || depth > 4) return false
+  const el = node as ReactElement<Record<string, unknown>>
+  const p = el.props
+  if (
+    "data-kniff-ignore-slide" in p ||
+    "data-kniff-carousel-settings" in p ||
+    "data-kniff-ramka-settings" in p ||
+    "data-kniff-preview-settings" in p
+  ) {
+    return true
+  }
+  if (p.children !== undefined) {
+    for (const child of Children.toArray(p.children as ReactNode)) {
+      if (isIgnoredSlideElement(child, depth + 1)) return true
+    }
+  }
+  return false
+}
+
+function collectSlideClassNames(
+  node: ReactNode,
+  found: Set<string>,
+  styleOut?: { style?: React.CSSProperties },
+  depth = 0,
+): void {
   if (!isValidElement(node) || depth > 4) return
   const el = node as ReactElement<Record<string, unknown>>
   const p = el.props
   if (typeof p.className === "string") {
     for (const token of p.className.split(/\s+/)) {
-      if (token) found.add(token)
+      if (token && token !== "ssr-variant") found.add(token)
     }
   }
   if (p.overrides && typeof p.overrides === "object") {
     for (const override of Object.values(p.overrides as Record<string, unknown>)) {
-      if (override && typeof override === "object" && typeof (override as any).className === "string") {
+      if (
+        override &&
+        typeof override === "object" &&
+        typeof (override as any).className === "string"
+      ) {
         for (const token of (override as any).className.split(/\s+/)) {
-          if (token) found.add(token)
+          if (token && token !== "ssr-variant") found.add(token)
         }
       }
     }
   }
+  if (
+    styleOut &&
+    !styleOut.style &&
+    p.style &&
+    typeof p.style === "object" &&
+    !isSsrVariantElement(el)
+  ) {
+    styleOut.style = p.style as React.CSSProperties
+  }
   if (isSlideTargetElement(el)) return
   if (p.children !== undefined) {
     for (const child of Children.toArray(p.children as ReactNode)) {
-      collectSlideClassNames(child, found, depth + 1)
+      collectSlideClassNames(child, found, styleOut, depth + 1)
     }
   }
 }
@@ -84,6 +127,16 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
     const children = Children.toArray(layer.children)
     const firstClassSet = new Set<string>()
     const edgeClassSet = new Set<string>()
+    const slideClasses: string[][] = []
+    const slideInlineStyles: (React.CSSProperties | undefined)[] = []
+    for (const child of children) {
+      if (!isValidElement(child) || isIgnoredSlideElement(child)) continue
+      const tokens = new Set<string>()
+      const styleBox: { style?: React.CSSProperties } = {}
+      collectSlideClassNames(child, tokens, styleBox)
+      slideClasses.push([...tokens])
+      slideInlineStyles.push(styleBox.style)
+    }
     if (children.length > 0) {
       collectSlideClassNames(children[0], firstClassSet)
       for (const token of firstClassSet) edgeClassSet.add(token)
@@ -95,6 +148,27 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
     const scope = React.useContext(CarouselContext) as any
     const localId = React.useId()
     const id = scope?.id ?? localId
+    const viewportSelector = `[data-kniff-viewport="${id}"]`
+    if (scope?.ssrMeta) {
+      scope.ssrMeta.viewportClassName = layer.className ?? ""
+      scope.ssrMeta.viewportInlineStyle = layer.style
+      scope.ssrMeta.slideClasses = slideClasses
+      scope.ssrMeta.slideInlineStyles = slideInlineStyles
+    }
+    const ownsGroups = Boolean(
+      scope?.ssrMeta &&
+      (scope.ssrMeta.owner === "viewport" ||
+        (!scope.ssrMeta.owner && scope.ssrMeta.groupBy !== undefined)),
+    )
+    if (ownsGroups && scope?.ssrMeta) scope.ssrMeta.owner = "viewport"
+    const grouped = useGroupedAuthoredStyles(
+      viewportSelector,
+      layer.className ?? "",
+      ownsGroups ? slideClasses : [],
+      ownsGroups ? (scope?.ssrMeta?.groupBy ?? 1) : 1,
+      layer.style,
+      ownsGroups ? slideInlineStyles : undefined,
+    )
     const register = scope?.register
     const [viewport, setViewport] = useState<HTMLElement | null>(null)
     const [loopState, setLoopState] = useState<"pending" | "on" | "off">("pending")
@@ -172,7 +246,10 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
                 const edgeAttrs: Record<string, string> = {}
                 if (index === 0) edgeAttrs["data-kniff-first-slide"] = ""
                 if (index === children.length - 1) edgeAttrs["data-kniff-last-slide"] = ""
-                if (edgeAttrs["data-kniff-first-slide"] !== undefined || edgeAttrs["data-kniff-last-slide"] !== undefined) {
+                if (
+                  edgeAttrs["data-kniff-first-slide"] !== undefined ||
+                  edgeAttrs["data-kniff-last-slide"] !== undefined
+                ) {
                   next = markEdgeElement(next, edgeAttrs) as ReactElement<Record<string, unknown>>
                 }
               }
@@ -209,16 +286,26 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
           }),
         )}
         {authoredStyle}
+        {grouped.css ? (
+          <style
+            id={grouped.id}
+            data-kniff-ssr-groups=""
+            dangerouslySetInnerHTML={{ __html: grouped.css }}
+          />
+        ) : null}
       </CarouselContext.Provider>
     )
   })
   const CanvasViewport = forwardRef<unknown, P>((props, ref) => {
     const element = React.useRef<HTMLElement | null>(null)
-    const mergedRef = useCallback((node: unknown) => {
-      element.current = node instanceof HTMLElement ? node : null
-      if (typeof ref === "function") ref(node)
-      else if (ref) ref.current = node
-    }, [ref])
+    const mergedRef = useCallback(
+      (node: unknown) => {
+        element.current = node instanceof HTMLElement ? node : null
+        if (typeof ref === "function") ref(node)
+        else if (ref) ref.current = node
+      },
+      [ref],
+    )
     React.useLayoutEffect(() => {
       element.current?.dispatchEvent(new Event("kniff-canvas-slides", { bubbles: true }))
     })

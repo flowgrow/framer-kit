@@ -1,6 +1,12 @@
-import { useEffect, useId, useState } from "react"
+import { useEffect, useId, useState, type CSSProperties } from "react"
 // @ts-ignore Framer cannot resolve local code-file imports.
-import { authoredVariableCSS, readAuthoredCSS } from "../carousel/authoredStyles.ts"
+import {
+  authoredGroupCSS,
+  authoredVariableCSS,
+  readAuthoredCSS,
+} from "../carousel/authoredStyles.ts"
+// @ts-ignore Framer cannot resolve local code-file imports.
+import type { SlideBy } from "./useSlideGroups.ts"
 
 export function useAuthoredStyles(
   className: string,
@@ -28,5 +34,44 @@ export function useAuthoredStyles(
     )
     if (next) setCSS(next)
   }, [className, slideClassNames, firstSlideClassNames])
+  return { id, css }
+}
+
+export function useGroupedAuthoredStyles(
+  viewportSelector: string,
+  viewportClassName: string,
+  slideClasses: string[][],
+  by: SlideBy,
+  viewportInlineStyle?: CSSProperties,
+  slideInlineStyles?: (CSSProperties | undefined)[],
+) {
+  const id = `kniff-groups-${useId()}`
+  const slideKey = slideClasses.map((tokens) => tokens.join(" ")).join("|")
+  const [css, setCSS] = useState(() => {
+    const snapshot = typeof document !== "undefined" ? document.getElementById(id) : null
+    return (
+      snapshot?.textContent ??
+      authoredGroupCSS(readAuthoredCSS(), {
+        viewportSelector,
+        viewportClassName,
+        viewportInlineStyle,
+        slideClasses,
+        slideInlineStyles,
+        by,
+      })
+    )
+  })
+  useEffect(() => {
+    const next = authoredGroupCSS(readAuthoredCSS(), {
+      viewportSelector,
+      viewportClassName,
+      viewportInlineStyle,
+      slideClasses,
+      slideInlineStyles,
+      by,
+    })
+    if (next || by === 1) setCSS(next)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewportSelector, viewportClassName, slideKey, by])
   return { id, css }
 }

@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest"
 vi.mock("framer", () => ({}))
-import { authoredVariableCSS, inlineAuthoredVariables } from "../src/carousel/authoredStyles.ts"
+import {
+  authoredGroupCSS,
+  authoredVariableCSS,
+  inlineAuthoredVariables,
+} from "../src/carousel/authoredStyles.ts"
 
 describe("authored carousel styles", () => {
   it("reads Framer Fill width as the parent width rather than its 1px flex placeholder", () => {
@@ -122,7 +126,9 @@ describe("compact collector output", () => {
     )
     expect(css).toContain("--kniff-slide-width:calc(var(--kniff-sh, 0px) * var(--kniff-ar, 0));")
     expect(css).toContain("--kniff-slide-width:420px;")
-    expect(css).toContain("@media (max-width:809.98px){.page .vp{--kniff-vh:250px;}.page .photo2{--kniff-slide-width:88%;}}")
+    expect(css).toContain(
+      "@media (max-width:809.98px){.page .vp{--kniff-vh:250px;}.page .photo2{--kniff-slide-width:88%;}}",
+    )
   })
   it("emits viewport gap and first-slide SSR lead variables across breakpoints", () => {
     const css = authoredVariableCSS(
@@ -143,5 +149,110 @@ describe("compact collector output", () => {
     expect(css).toContain(
       "@media (max-width:809.98px){.page .vp{--kniff-vh:250px;--kniff-gap:16px;}.page .photo1{--kniff-slide-width:80%;}:is(.vp){--kniff-ssr-first-pct:0.8;--kniff-ssr-first-px:0px;}}",
     )
+  })
+})
+
+describe("authored SSR group styles", () => {
+  const defaultSource = `
+    .page .vp { gap: 16px; width: 100%; max-width: 1000px; height: 600px; padding: 0; }
+    .page .s1 { aspect-ratio: 1.36986; width: 31%; height: auto; }
+    .page .s2 { aspect-ratio: .733333; width: 31%; height: auto; }
+    .page .s3 { aspect-ratio: 1.36364; width: 31%; height: auto; }
+    .page .s4, .page .s5, .page .s6, .page .s7, .page .s8 { aspect-ratio: 1.36364; width: 48%; height: auto; }
+    @media (min-width: 810px) and (max-width: 1199.98px) { .page .vp { gap: 64px; height: 440px; } }
+    @media (max-width: 809.98px) { .page .vp { height: 250px; } }
+  `
+  const defaultSlides = [["s1"], ["s2"], ["s3"], ["s4"], ["s5"], ["s6"], ["s7"], ["s8"]]
+
+  it("emits exact @container thresholds for Auto grouping across breakpoints", () => {
+    const css = authoredGroupCSS(defaultSource, {
+      viewportSelector: '[data-kniff-viewport="v1"]',
+      viewportClassName: "vp",
+      slideClasses: defaultSlides,
+      by: "auto",
+    })
+    // Base (gap 16px): 1 slide -> 2 slides at 40.79px -> last group flips to 2 slides at 387.5px -> 3 slides at 450px (and last group flips back to 1 slide)
+    expect(css).toContain(
+      '[data-kniff-viewport="v1"]{--kniff-ssr-first-group-width:31%;--kniff-ssr-first-group-pct:0.31;--kniff-ssr-first-group-px:0px;--kniff-ssr-last-group-width:48%;}',
+    )
+    expect(css).toContain(
+      '@container (min-width:40.79px){[data-kniff-viewport="v1"]{--kniff-ssr-first-group-width:calc(62% + 16px);--kniff-ssr-first-group-pct:0.62;--kniff-ssr-first-group-px:16px;}}',
+    )
+    expect(css).toContain(
+      '@container (min-width:387.5px){[data-kniff-viewport="v1"]{--kniff-ssr-last-group-width:calc(96% + 16px);}}',
+    )
+    expect(css).toContain(
+      '@container (min-width:450px){[data-kniff-viewport="v1"]{--kniff-ssr-first-group-width:calc(93% + 32px);--kniff-ssr-first-group-pct:0.93;--kniff-ssr-first-group-px:32px;--kniff-ssr-last-group-width:48%;}}',
+    )
+    // Tablet (gap 64px, max-width 1000px): 3 slides never fit (needs 1821.43px > 1000px), so only 2 slides at 167.11px
+    expect(css).toContain(
+      '@media (min-width: 810px) and (max-width: 1199.98px){[data-kniff-viewport="v1"]{--kniff-ssr-first-group-width:31%;--kniff-ssr-first-group-pct:0.31;--kniff-ssr-first-group-px:0px;--kniff-ssr-last-group-width:48%;}@container (min-width:167.11px){[data-kniff-viewport="v1"]{--kniff-ssr-first-group-width:calc(62% + 64px);--kniff-ssr-first-group-pct:0.62;--kniff-ssr-first-group-px:64px;}}}',
+    )
+  })
+
+  it("computes fixed group widths for aspect-ratio slides across breakpoints", () => {
+    const source = `
+      .page .vp { gap: 96px; width: 100%; max-width: 1000px; height: 600px; padding: 0; }
+      .page .a { aspect-ratio: 1.5; width: auto; height: 50%; }
+      .page .b { aspect-ratio: 0.5; width: auto; height: 100%; }
+      @media (max-width: 809.98px) { .page .vp { gap: 16px; height: 200px; } }
+    `
+    const css = authoredGroupCSS(source, {
+      viewportSelector: '[data-kniff-viewport="v2"]',
+      viewportClassName: "vp",
+      slideClasses: [["a"], ["b"], ["a"], ["b"], ["a"]],
+      by: 3,
+    })
+    // Desktop: a=450, b=300, a=450, gaps=192 -> first=1392px; last=[b,a]=300+96+450=846px
+    expect(css).toContain(
+      '[data-kniff-viewport="v2"]{--kniff-ssr-first-group-width:1392px;--kniff-ssr-first-group-pct:0;--kniff-ssr-first-group-px:1392px;--kniff-ssr-last-group-width:846px;}',
+    )
+    // Mobile: a=150, b=100, a=150, gaps=32 -> first=432px; last=100+16+150=266px
+    expect(css).toContain(
+      '@media (max-width: 809.98px){[data-kniff-viewport="v2"]{--kniff-ssr-first-group-width:432px;--kniff-ssr-first-group-pct:0;--kniff-ssr-first-group-px:432px;--kniff-ssr-last-group-width:266px;}}',
+    )
+  })
+
+  it("accounts for viewport padding and percentage width in @container thresholds", () => {
+    const source = `
+      .page .vp { gap: 20px; width: 80%; max-width: 1000px; padding: 0 40px; }
+      .page .s { width: 200px; }
+    `
+    const css = authoredGroupCSS(source, {
+      viewportSelector: '[data-kniff-viewport="v3"]',
+      viewportClassName: "vp",
+      slideClasses: [["s"], ["s"], ["s"]],
+      by: "auto",
+    })
+    // 2 slides = 420px -> aMin = 419.5 -> bMin = (419.5 + 80) / 0.8 = 624.375 -> 624.38px
+    // 3 slides = 640px -> aMin = 639.5 -> bMin = (639.5 + 80) / 0.8 = 899.375 -> 899.38px
+    expect(css).toContain("@container (min-width:624.38px)")
+    expect(css).toContain("--kniff-ssr-first-group-width:420px")
+    expect(css).toContain("@container (min-width:899.38px)")
+    expect(css).toContain("--kniff-ssr-first-group-width:640px")
+  })
+
+  it("skips grouping CSS for Slide By 1 and collapses zero-gap percentage fits into one rule", () => {
+    expect(
+      authoredGroupCSS(defaultSource, {
+        viewportSelector: '[data-kniff-viewport="v1"]',
+        viewportClassName: "vp",
+        slideClasses: defaultSlides,
+        by: 1,
+      }),
+    ).toBe("")
+
+    const zeroGap = authoredGroupCSS(
+      ".page .vp { gap: 0; width: 100%; } .page .s { width: 30%; }",
+      {
+        viewportSelector: '[data-kniff-viewport="v4"]',
+        viewportClassName: "vp",
+        slideClasses: [["s"], ["s"], ["s"], ["s"]],
+        by: "auto",
+      },
+    )
+    expect(zeroGap).not.toContain("@container")
+    expect(zeroGap).toContain("--kniff-ssr-first-group-width:90%")
+    expect(zeroGap).toContain("--kniff-ssr-last-group-width:30%")
   })
 })

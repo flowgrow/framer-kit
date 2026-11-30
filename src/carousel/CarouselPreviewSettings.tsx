@@ -1,7 +1,9 @@
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { CarouselContext } from "./carouselContext.tsx"
 // @ts-ignore Framer cannot resolve local code-file imports.
-import { useSlideGroups } from "../hooks/useSlideGroups.ts"
+import { useSlideGroups, type SlideBy } from "../hooks/useSlideGroups.ts"
+// @ts-ignore Framer cannot resolve local code-file imports.
+import { useGroupedAuthoredStyles } from "../hooks/useAuthoredStyles.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { useReactLoop } from "../hooks/useReactLoop.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.
@@ -48,15 +50,24 @@ export function CarouselPreviewSettings({
         ) as HTMLElement | null)
       : null)
   const includeEdgeSpace = loop || edgeSpace
-  useSlideGroups(
-    styleRef,
-    viewportSelector,
-    registeredViewport,
-    slideByAuto ? "auto" : slideBy,
-    align,
-    loop,
-    edgeSpace,
+  const by: SlideBy =
+    slideByAuto || slideBy === "auto" ? "auto" : Math.max(1, Math.floor(Number(slideBy) || 1))
+  if (scope?.ssrMeta) scope.ssrMeta.groupBy = by
+  const ownsGroups = Boolean(
+    scope?.ssrMeta &&
+    (scope.ssrMeta.owner === "settings" ||
+      (!scope.ssrMeta.owner && scope.ssrMeta.slideClasses !== undefined)),
   )
+  if (ownsGroups && scope?.ssrMeta) scope.ssrMeta.owner = "settings"
+  const grouped = useGroupedAuthoredStyles(
+    viewportSelector,
+    ownsGroups ? (scope?.ssrMeta?.viewportClassName ?? "") : "",
+    ownsGroups ? (scope?.ssrMeta?.slideClasses ?? []) : [],
+    ownsGroups ? by : 1,
+    ownsGroups ? scope?.ssrMeta?.viewportInlineStyle : undefined,
+    ownsGroups ? scope?.ssrMeta?.slideInlineStyles : undefined,
+  )
+  useSlideGroups(styleRef, viewportSelector, registeredViewport, by, align, loop, edgeSpace)
   useReactLoop(styleRef, viewportSelector, align, loop, registeredViewport)
   useAutoMove({
     styleRef,
@@ -109,7 +120,8 @@ export function CarouselPreviewSettings({
     // while scrolling. Snap to untransformed markers that mirror each slide's layout box.
     const markers = new Map<HTMLElement, HTMLSpanElement>()
     const syncMarkers = () => {
-      if (!el.hasAttribute("data-kniff-snap-markers")) el.setAttribute("data-kniff-snap-markers", "")
+      if (!el.hasAttribute("data-kniff-snap-markers"))
+        el.setAttribute("data-kniff-snap-markers", "")
       const live = new Set(slides)
       for (const [slide, marker] of markers)
         if (!live.has(slide)) {
@@ -136,7 +148,8 @@ export function CarouselPreviewSettings({
           ["scroll-margin-right", slide.style.getPropertyValue("scroll-margin-right")],
         ]
         for (const [property, value] of values)
-          if (marker.style.getPropertyValue(property) !== value) marker.style.setProperty(property, value)
+          if (marker.style.getPropertyValue(property) !== value)
+            marker.style.setProperty(property, value)
       }
     }
     const position = el.style.position
@@ -321,6 +334,7 @@ export function CarouselPreviewSettings({
   }
   const firstSlide = edgeSlide("first")
   const lastSlide = edgeSlide("last")
+  const needsContainer = fullBleed || by === "auto"
   const boundaryCSS = fullBleed
     ? `${boundary} {
   container-type: inline-size;
@@ -328,9 +342,15 @@ export function CarouselPreviewSettings({
 ${boundary} ${viewport} {
   --kniff-bleed-page-span: 100vw;
 }`
-    : ""
-  const ssrSlideWidth = "var(--kniff-slide-width, var(--kniff-first-slide-width, 0px))"
-  const ssrLastSlideWidth = "var(--kniff-slide-width, var(--kniff-last-slide-width, 0px))"
+    : needsContainer
+      ? `${boundary} {
+  container-type: inline-size;
+}`
+      : ""
+  const ssrSlideWidth =
+    "var(--kniff-first-slide-width, var(--kniff-ssr-first-group-width, var(--kniff-slide-width, 0px)))"
+  const ssrLastSlideWidth =
+    "var(--kniff-last-slide-width, var(--kniff-ssr-last-group-width, var(--kniff-slide-width, 0px)))"
   const ssrFirstMargin =
     align !== "start"
       ? `max(0px, calc((100% - ${ssrSlideWidth}) * ${align === "end" ? 1 : 0.5}))`
@@ -440,6 +460,15 @@ ${viewport} {
   ${lastSlide} {
     margin-inline-end: ${lastSlideMargin};
   }
+  ${
+    by !== 1
+      ? `&:not([data-kniff-slide-by]) {
+    ${firstSlide} {
+      scroll-margin-right: max(0px, calc(var(--kniff-ssr-first-group-width, var(--kniff-slide-width, 0px)) - var(--kniff-slide-width, 0px)));
+    }
+  }`
+      : ""
+  }
   ${ssrEffectsCSS}
   ${
     loop
@@ -455,7 +484,7 @@ ${viewport} {
     }
     > [data-kniff-ssr-loop-copy] {
       --kniff-lead-box: calc(100% - var(--kniff-pad-left, 0px) - var(--kniff-pad-right, 0px));
-      --kniff-lead-first: calc(var(--kniff-lead-box) * var(--kniff-ssr-first-pct, 0) + var(--kniff-ssr-first-px, 0px));
+      --kniff-lead-first: calc(var(--kniff-lead-box) * var(--kniff-ssr-first-group-pct, var(--kniff-ssr-first-pct, 0)) + var(--kniff-ssr-first-group-px, var(--kniff-ssr-first-px, 0px)));
       --kniff-lead-x: ${ssrLeadX};
       display: flex !important;
       position: absolute !important;
@@ -499,10 +528,19 @@ ${viewport} {
 }
 `
   return (
-    <style
-      ref={styleRef}
-      data-kniff-preview-settings=""
-      dangerouslySetInnerHTML={{ __html: css }}
-    />
+    <>
+      <style
+        ref={styleRef}
+        data-kniff-preview-settings=""
+        dangerouslySetInnerHTML={{ __html: css }}
+      />
+      {grouped.css ? (
+        <style
+          id={grouped.id}
+          data-kniff-ssr-groups=""
+          dangerouslySetInnerHTML={{ __html: grouped.css }}
+        />
+      ) : null}
+    </>
   )
 }
