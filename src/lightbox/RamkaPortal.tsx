@@ -152,8 +152,14 @@ function GallerySlide({
       )),
     [item.captionElement, item.caption, item.alt, item.slots],
   )
-  const sources = React.useMemo(() => mainImageSources(item), [item])
-  const sizes = React.useMemo(() => mainImageSizes(item, snug, solo), [item, snug, solo])
+  const sources = React.useMemo(
+    () => mainImageSources(item),
+    [item],
+  )
+  const sizes = React.useMemo(
+    () => mainImageSizes(item, snug, solo),
+    [item, snug, solo],
+  )
   const media = (
     <Lightbox.Media
       className={classes("lb-media")}

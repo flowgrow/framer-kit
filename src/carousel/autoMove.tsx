@@ -2,14 +2,9 @@
 import { installTouchIntent } from "./touchIntent.tsx"
 
 // @ts-ignore Framer cannot resolve local code-file imports.
-import { dotSlides, overflowSnapPoints, slideRect, snapPosition } from "./snapGeometry.ts"
+import { isBoxlessSlideWrapper, overflowSnapPoints, slideRect } from "./snapGeometry.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.
-import {
-  cancelOverflowMove,
-  getPendingOverflowDestination,
-  scrollToSlide,
-  scrollToSnapPosition,
-} from "./snapNavigation.ts"
+import { cancelOverflowMove, getPendingOverflowDestination, scrollToSlide, scrollToSnapPosition } from "./snapNavigation.ts"
 
 export interface AutoMoveOptions {
   speed: number
@@ -24,21 +19,14 @@ export interface AutoMoveOptions {
 function boxes(parent: Element): HTMLElement[] {
   return Array.from(parent.children).flatMap((child) => {
     if (!(child instanceof HTMLElement) || ["STYLE", "SCRIPT"].includes(child.tagName)) return []
-    if (getComputedStyle(child).display === "contents") return boxes(child)
+    if (isBoxlessSlideWrapper(child)) return boxes(child)
     return child.getClientRects().length ? [child] : []
   })
 }
 
 export function installAutoMove(
   viewport: HTMLElement,
-  {
-    speed,
-    direction,
-    resumeDelay = 300,
-    startDelay = 0,
-    stopOnInteraction = false,
-    stopOnLastSlide = false,
-  }: AutoMoveOptions,
+  { speed, direction, resumeDelay = 300, startDelay = 0, stopOnInteraction = false, stopOnLastSlide = false }: AutoMoveOptions,
 ) {
   const doc = viewport.ownerDocument,
     win = doc.defaultView!
@@ -68,34 +56,45 @@ export function installAutoMove(
   let restarting = false
   let settlingPause = false
   let manuallyPaused = false
-  const externallyPaused = () =>
-    manuallyPaused || viewport.hasAttribute("data-kniff-auto-move-paused")
+  const externallyPaused = () => manuallyPaused || viewport.hasAttribute("data-kniff-auto-move-paused")
   const state = (next: typeof phase) => {
     phase = next
     viewport.dataset.kniffAutoMove = next
   }
   const measure = () => {
-    const slides = dotSlides(viewport)
+    const slides = boxes(viewport),
+      rect = viewport.getBoundingClientRect(),
+      css = getComputedStyle(viewport)
+    const left = parseFloat(css.scrollPaddingLeft) || 0,
+      right = parseFloat(css.scrollPaddingRight) || 0
     max = Math.max(0, viewport.scrollWidth - viewport.clientWidth)
-    points = slides.map((slide) => snapPosition(viewport, slide))
+    const offset = (slide: HTMLElement) => {
+      const r = slideRect(viewport, slide),
+        align = getComputedStyle(slide).scrollSnapAlign
+      const factor = align.includes("end") ? 1 : align.includes("center") ? 0.5 : 0
+      return (
+        r.left -
+        rect.left -
+        viewport.clientLeft +
+        viewport.scrollLeft -
+        left -
+        (viewport.clientWidth - left - right - r.width) * factor
+      )
+    }
+    points = slides.map((slide) => Math.max(0, Math.min(max, offset(slide))))
     const originals = slides.filter((s) => !s.closest("[data-kniff-loop-copy]"))
-    const originalSlides = originals.filter((s) => !s.hasAttribute("data-kniff-end-stop"))
-    const first = originalSlides[0]
-    const lastOriginalSlide = originalSlides[originalSlides.length - 1]
-    const following = lastOriginalSlide ? slides[slides.indexOf(lastOriginalSlide) + 1] : undefined
+    const first = originals[0],
+      following = slides[slides.indexOf(originals[originals.length - 1]!) + 1]
     cycle =
       viewport.hasAttribute("data-kniff-loop") && first && following
         ? slideRect(viewport, following).left - slideRect(viewport, first).left
         : 0
-    origin = first ? snapPosition(viewport, first) : 0
-    const farEdge = originals.length
-      ? snapPosition(viewport, originals[originals.length - 1]!)
-      : max
+    origin = first ? offset(first) : 0
+    const farEdge = originals.length ? offset(originals[originals.length - 1]!) : max
     terminal = Math.min(max, Math.max(0, direction === "left" ? farEdge : origin))
     if (cycle > 0) {
       const cycles = (viewport.scrollLeft - terminal) / cycle
-      terminal +=
-        cycle * (direction === "left" ? Math.ceil(cycles - 0.0001) : Math.floor(cycles + 0.0001))
+      terminal += cycle * (direction === "left" ? Math.ceil(cycles - 0.0001) : Math.floor(cycles + 0.0001))
     }
   }
   const wrap = (x: number) =>
@@ -112,9 +111,7 @@ export function installAutoMove(
   }
   const tick = (now: number) => {
     if (disposed || externallyPaused() || !inView || phase !== "running") return
-    const next =
-      position +
-      (last ? ((direction === "left" ? 1 : -1) * speed * Math.min(now - last, 50)) / 1000 : 0)
+    const next = position + (last ? ((direction === "left" ? 1 : -1) * speed * Math.min(now - last, 50)) / 1000 : 0)
     if (stopOnLastSlide && (direction === "left" ? next >= terminal : next <= terminal)) {
       viewport.scrollLeft = terminal
       pause("stopped")
@@ -125,8 +122,7 @@ export function installAutoMove(
     last = now
     // Keep fractional accumulation independent of browsers that round scrollLeft.
     viewport.scrollLeft = position
-    if (cycle > 0 && Math.abs(position - next) > 1)
-      viewport.dispatchEvent(new Event("kniff-loop-reposition"))
+    if (cycle > 0 && Math.abs(position - next) > 1) viewport.dispatchEvent(new Event("kniff-loop-reposition"))
     writtenPosition = viewport.scrollLeft
     if (
       !cycle &&
@@ -248,10 +244,7 @@ export function installAutoMove(
     if (phase === "running" && performance.now() < verticalWheelUntil) return
     if (gesture.ignoreScroll(delta)) return
     const userScrolled = Math.abs(delta) > 0.01
-    if (stopOnInteraction && userScrolled && (gesture.holding || awaitingScroll)) {
-      pause("held")
-      return
-    }
+    if (stopOnInteraction && userScrolled && (gesture.holding || awaitingScroll)) { pause("held"); return }
     if (gesture.holding && userScrolled) {
       nativeHandoff = true
       awaitingScroll = false
@@ -280,10 +273,7 @@ export function installAutoMove(
       return
     }
     verticalWheelUntil = 0
-    if (stopOnInteraction) {
-      pause("held")
-      return
-    }
+    if (stopOnInteraction) { pause("held"); return }
     gesture.reset()
     awaitingScroll = true
     interrupt()
@@ -337,7 +327,8 @@ export function installAutoMove(
           state("waiting")
           timer = win.setTimeout(start, startDelay * 1000)
         } else start()
-      } else {
+      }
+      else {
         measure()
         schedule()
       }
@@ -355,11 +346,8 @@ export function installAutoMove(
     if (settle) {
       cancelOverflowMove(viewport)
       const left = viewport.scrollLeft
-      const nearest = overflowSnapPoints(viewport).reduce<number | undefined>(
-        (best, point) =>
-          best === undefined || Math.abs(point - left) < Math.abs(best - left) ? point : best,
-        undefined,
-      )
+      const nearest = overflowSnapPoints(viewport).reduce<number | undefined>((best, point) =>
+        best === undefined || Math.abs(point - left) < Math.abs(best - left) ? point : best, undefined)
       if (nearest !== undefined && Math.abs(nearest - left) > 1) {
         settlingPause = true
         viewport.style.scrollSnapType = "none"
@@ -369,9 +357,7 @@ export function installAutoMove(
     }
     restore()
   }
-  const manual = () => {
-    if (stopOnInteraction) pause("held")
-  }
+  const manual = () => { if (stopOnInteraction) pause("held") }
   const toggle = () => {
     if (phase !== "held" && phase !== "stopped") pause("held", true)
     else {
@@ -429,7 +415,6 @@ export function installAutoMove(
   viewport.addEventListener("keydown", key)
   viewport.addEventListener("scroll", scroll, { passive: true })
   viewport.addEventListener("kniff-scroll-navigation", navigation)
-  viewport.addEventListener("kniff-groups-changed", measure)
   doc.addEventListener("visibilitychange", visibility)
   reduced.addEventListener("change", visibility)
   measure()
@@ -449,7 +434,6 @@ export function installAutoMove(
     viewport.removeEventListener("keydown", key)
     viewport.removeEventListener("scroll", scroll)
     viewport.removeEventListener("kniff-scroll-navigation", navigation)
-    viewport.removeEventListener("kniff-groups-changed", measure)
     doc.removeEventListener("visibilitychange", visibility)
     reduced.removeEventListener("change", visibility)
   }

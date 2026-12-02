@@ -5,7 +5,7 @@ import { MotionConfig } from "framer-motion"
 // @ts-ignore Framer's checker does not resolve local code-file imports.
 import { scrollToSlide } from "./carousel/snapNavigation.ts"
 // @ts-ignore Framer's checker does not resolve local code-file imports.
-import { snapPosition, dotSlides, isOriginalSlide } from "./carousel/snapGeometry.ts"
+import { snapPosition, dotSlides, isOriginalSlide, whenCarouselNear } from "./carousel/snapGeometry.ts"
 // @ts-ignore Framer's checker does not resolve local code-file imports.
 import { CarouselContext, carouselContextOverrides } from "./carousel/carouselContext.tsx"
 // @ts-ignore
@@ -130,7 +130,7 @@ function observeDots(viewport: HTMLElement, update: (count: number, position: nu
   })
   viewport.addEventListener("kniff-groups-changed", invalidate)
   viewport.addEventListener("scroll", schedule, { passive: true })
-  refresh()
+  schedule()
   return () => {
     viewport.removeEventListener("kniff-groups-changed", invalidate)
     viewport.removeEventListener("scroll", schedule)
@@ -150,13 +150,22 @@ export function withKniffCarouselDotsContainer(Component: ComponentType<any>): C
     const [widths, measure] = React.useState<number[]>([])
     React.useLayoutEffect(() => {
       if (!viewport) return
-      return observeDots(viewport, (count, position) => {
-        setDots((previous) =>
-          previous.count === count && previous.position === position
-            ? previous
-            : { count, position },
-        )
+      let disconnect: (() => void) | undefined
+      const stopWaiting = whenCarouselNear(viewport, () => {
+        disconnect = observeDots(viewport, (count, position) => {
+          React.startTransition(() => {
+            setDots((previous) =>
+              previous.count === count && previous.position === position
+                ? previous
+                : { count, position },
+            )
+          })
+        })
       })
+      return () => {
+        stopWaiting()
+        disconnect?.()
+      }
     }, [viewport])
     if (!scope || RenderTarget.current() === RenderTarget.canvas)
       return <Component {...props} ref={ref} />
@@ -202,10 +211,8 @@ export function withKniffCarouselDot(Component: ComponentType<any>): ComponentTy
       const pair = probes.current
       if (!pair || !measure) return
       const elements = Array.from(pair.children) as HTMLElement[]
-      const read = () => measure(elements.map((el) => el.offsetWidth))
-      const resize = new ResizeObserver(read)
+      const resize = new ResizeObserver(() => measure(elements.map((el) => el.offsetWidth)))
       elements.forEach((el) => resize.observe(el))
-      read()
       return () => resize.disconnect()
     }, [measure])
     if (!dot) return <Component {...props} ref={ref} />

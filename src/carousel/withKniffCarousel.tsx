@@ -171,28 +171,38 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
     )
     const register = scope?.register
     const [viewport, setViewport] = useState<HTMLElement | null>(null)
-    const [loopState, setLoopState] = useState<"pending" | "on" | "off">("pending")
+    const [loopEnabled, setLoopEnabled] = useState(false)
     const ref = useCallback(
       (node: unknown) => {
-        setViewport(node instanceof HTMLElement ? node : null)
+        const element = node instanceof HTMLElement ? node : null
+        React.startTransition(() => setViewport(element))
         if (typeof forwardedRef === "function") forwardedRef(node)
         else if (forwardedRef) forwardedRef.current = node
       },
       [forwardedRef],
     )
     const probe = useCallback((node: HTMLSpanElement | null) => {
-      if (node?.parentElement) setViewport(node.parentElement)
+      const element = node?.parentElement
+      if (element) React.startTransition(() => setViewport(element))
     }, [])
     useIsomorphicLayoutEffect(() => {
+      if (viewport && viewport.getAttribute("data-kniff-viewport") !== id) {
+        viewport.setAttribute("data-kniff-viewport", id)
+      }
+    }, [viewport, id])
+    useEffect(() => {
       if (!viewport || !register) return
-      register(viewport)
-      return () =>
+      React.startTransition(() => register(viewport))
+      return () => {
         register((current: HTMLElement | null) => (current === viewport ? null : current))
+      }
     }, [viewport, register])
     useIsomorphicLayoutEffect(() => {
       if (!viewport) return
-      const configure = (event: Event) =>
-        setLoopState((event as CustomEvent<boolean>).detail ? "on" : "off")
+      const configure = (event: Event) => {
+        const enabled = (event as CustomEvent<boolean>).detail
+        React.startTransition(() => setLoopEnabled(enabled))
+      }
       const marked = viewport.hasAttribute("data-kniff-react-loop")
       viewport.setAttribute("data-kniff-react-loop", "")
       viewport.addEventListener("kniff-loop-render", configure)
@@ -215,14 +225,7 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
         dangerouslySetInnerHTML={{ __html: authored.css }}
       />
     )
-    const cycles =
-      children.length === 0
-        ? [0]
-        : loopState === "on"
-          ? [-3, -2, -1, 0, 1, 2, 3]
-          : loopState === "pending" && children.length > 1
-            ? [-1, 0]
-            : [0]
+    const cycles = loopEnabled && children.length > 1 ? [-3, -2, -1, 0, 1, 2, 3] : [0]
     return (
       <CarouselContext.Provider
         value={{
@@ -264,15 +267,6 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
               >
                 {slides}
               </span>
-            ) : loopState === "pending" ? (
-              <RamkaLoopScope
-                key={cycle}
-                data-kniff-ssr-loop-copy=""
-                aria-hidden="true"
-                style={{ display: "none" }}
-              >
-                {slides}
-              </RamkaLoopScope>
             ) : (
               <RamkaLoopScope
                 key={cycle}

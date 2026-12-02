@@ -1,5 +1,5 @@
 // @ts-ignore Framer cannot resolve local code-file imports.
-import { slideBoxes, slideRect, snapPosition } from "../carousel/snapGeometry.ts"
+import { slideBoxes, slideRect, snapPosition, whenCarouselNear } from "../carousel/snapGeometry.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { getPendingOverflowDestination } from "../carousel/snapNavigation.ts"
 import { useLayoutEffect, type RefObject } from "react"
@@ -12,45 +12,18 @@ export function useReactLoop(
   registeredViewport: HTMLElement | null,
 ) {
   useLayoutEffect(() => {
-    if (!selector) return
-    if (!loop) {
-      let frame = 0
-      let retry = 0
-      let cancelled = false
-      const disable = () => {
-        if (cancelled) return
-        const scroller =
-          registeredViewport ??
-          (styleRef.current?.ownerDocument ?? document).querySelector<HTMLElement>(selector)
-        if (!scroller) return
-        if (!scroller.querySelector(":scope > [data-kniff-ssr-loop-copy]")) return
-        scroller.dispatchEvent(new CustomEvent("kniff-loop-render", { detail: false }))
-        if (++retry < 30 && scroller.querySelector(":scope > [data-kniff-ssr-loop-copy]")) {
-          frame = requestAnimationFrame(disable)
-        }
-      }
-      disable()
-      return () => {
-        cancelled = true
-        cancelAnimationFrame(frame)
-      }
-    }
+    if (!selector || !loop) return
+    const findViewport = () =>
+      registeredViewport ??
+      (styleRef.current?.ownerDocument ?? document).querySelector<HTMLElement>(selector)
 
     let dispose: (() => void) | undefined
     let frame = 0
     let retry = 0
     let cancelled = false
     let clearStartup: (() => void) | undefined
-    const install = () => {
-      const scroller =
-        registeredViewport ??
-        (styleRef.current?.ownerDocument ?? document).querySelector<HTMLElement>(selector)
-      if (!scroller) {
-        return false
-      }
-      if (!scroller.hasAttribute("data-kniff-react-loop")) {
-        return false
-      }
+    let stopWatching: (() => void) | undefined
+    const install = (scroller: HTMLElement) => {
       const originalCycle = scroller.querySelector<HTMLElement>(
         ":scope > [data-kniff-loop-original]",
       )
@@ -63,7 +36,7 @@ export function useReactLoop(
         const observer = new MutationObserver(() => {
           if (scroller.querySelector(":scope > [data-kniff-loop-copy]")) {
             cancelAnimationFrame(frame)
-            attempt()
+            attempt(scroller)
           }
         })
         observer.observe(scroller, { childList: true })
@@ -188,9 +161,7 @@ export function useReactLoop(
         wheelActive = true
         wheelSettled()
       }
-      const wheelScroll = () => {
-        if (wheelActive) wheelSettled()
-      }
+      const wheelScroll = () => { if (wheelActive) wheelSettled() }
       const touchStart = () => {
         touchDown = true
         window.clearTimeout(settleTimer)
@@ -254,15 +225,27 @@ export function useReactLoop(
 
       return true
     }
-    const attempt = () => {
+    const attempt = (scroller: HTMLElement) => {
       if (cancelled || dispose) return
-      if (install()) return
-      if (++retry < 120) frame = requestAnimationFrame(attempt)
+      if (install(scroller)) return
+      if (++retry < 120) frame = requestAnimationFrame(() => attempt(scroller))
     }
-    attempt()
+    const watch = () => {
+      const scroller = findViewport()
+      if (!scroller?.hasAttribute("data-kniff-react-loop")) {
+        if (++retry < 120) frame = requestAnimationFrame(watch)
+        return
+      }
+      retry = 0
+      stopWatching = whenCarouselNear(scroller, () => {
+        if (!cancelled) frame = requestAnimationFrame(() => attempt(scroller))
+      })
+    }
+    frame = requestAnimationFrame(watch)
     return () => {
       cancelled = true
       cancelAnimationFrame(frame)
+      stopWatching?.()
       clearStartup?.()
       dispose?.()
     }

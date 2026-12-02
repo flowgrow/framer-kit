@@ -6,6 +6,8 @@ import { CarouselContext } from "./carouselContext.tsx"
 import { moveOverflowViewport } from "./snapNavigation.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { observeNavigation } from "../hooks/useOverflowNavigation.ts"
+// @ts-ignore Framer cannot resolve local code-file imports.
+import { activateCarousel } from "./snapGeometry.ts"
 
 function navigationOverride<P extends object>(
   Component: React.ComponentType<P>,
@@ -14,7 +16,7 @@ function navigationOverride<P extends object>(
   const Override = React.forwardRef<unknown, P>((props, forwardedRef) => {
     const viewport = (React.useContext(CarouselContext) as any)?.viewport
     const [button, setButton] = React.useState<HTMLElement | null>(null)
-    const [available, setAvailable] = React.useState(0)
+    const [available, setAvailable] = React.useState<number | null>(null)
     const ref = React.useCallback(
       (node: unknown) => {
         setButton(node instanceof HTMLElement ? node : null)
@@ -23,20 +25,29 @@ function navigationOverride<P extends object>(
       },
       [forwardedRef],
     )
-    const disabled = !viewport || !(available & (direction === 1 ? 2 : 1))
-    React.useEffect(() => {
-      setAvailable(0)
+    const disabled = !viewport || (available !== null && !(available & (direction === 1 ? 2 : 1)))
+    React.useLayoutEffect(() => {
+      setAvailable(null)
       if (viewport) return observeNavigation(viewport, setAvailable)
     }, [viewport])
     React.useLayoutEffect(() => {
-      if (!button || !disabled) return
-      const block = (event: MouseEvent) => {
+      if (!button || !viewport) return
+      const initialize = () => activateCarousel(viewport)
+      const captureClick = (event: MouseEvent) => {
+        initialize()
+        if (!disabled) return
         event.preventDefault()
         event.stopImmediatePropagation()
       }
-      button.addEventListener("click", block, true)
-      return () => button.removeEventListener("click", block, true)
-    }, [button, disabled])
+      button.addEventListener("pointerdown", initialize, true)
+      button.addEventListener("focusin", initialize, true)
+      button.addEventListener("click", captureClick, true)
+      return () => {
+        button.removeEventListener("pointerdown", initialize, true)
+        button.removeEventListener("focusin", initialize, true)
+        button.removeEventListener("click", captureClick, true)
+      }
+    }, [button, viewport, disabled])
     React.useEffect(() => {
       if (!button || !viewport || disabled) return
       // Design component instances forward their ref even when they don't pass
@@ -127,7 +138,11 @@ function withKniffCarouselPlayButton(Component: React.ComponentType<any>): React
       update()
       const observer = new MutationObserver(update)
       observer.observe(viewport, { attributes: true, attributeFilter: ["data-kniff-auto-move"] })
-      const toggle = () => viewport.dispatchEvent(new Event("kniff-toggle-playback"))
+      const initialize = () => activateCarousel(viewport)
+      const toggle = () => {
+        initialize()
+        viewport.dispatchEvent(new Event("kniff-toggle-playback"))
+      }
       const keyDown = (event: KeyboardEvent) => {
         if (button.matches("button,input,a[href]") || event.target !== button || event.defaultPrevented) return
         if (event.key === "Enter" || event.key === " ") {
@@ -135,10 +150,14 @@ function withKniffCarouselPlayButton(Component: React.ComponentType<any>): React
           if (!event.repeat) button.click()
         }
       }
+      button.addEventListener("pointerdown", initialize, true)
+      button.addEventListener("focusin", initialize, true)
       button.addEventListener("click", toggle)
       button.addEventListener("keydown", keyDown)
       return () => {
         observer.disconnect()
+        button.removeEventListener("pointerdown", initialize, true)
+        button.removeEventListener("focusin", initialize, true)
         button.removeEventListener("click", toggle)
         button.removeEventListener("keydown", keyDown)
       }

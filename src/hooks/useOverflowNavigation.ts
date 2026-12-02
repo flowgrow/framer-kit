@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react"
 // @ts-ignore Framer cannot resolve local code-file imports.
-import { overflowSnapPoints, slideBoxes } from "../carousel/snapGeometry.ts"
+import { activateCarousel, overflowSnapPoints, slideBoxes, whenCarouselNear } from "../carousel/snapGeometry.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { cancelOverflowMove, getPendingOverflowDestination, moveOverflowViewport } from "../carousel/snapNavigation.ts"
 
@@ -55,14 +55,30 @@ function nearestViewport(id: string, button: HTMLElement, doc: Document): HTMLEl
 }
 
 export function observeNavigation(viewport: HTMLElement, setAvailable: (value: number) => void) {
+  let disconnect: (() => void) | undefined
+  const stopWaiting = whenCarouselNear(viewport, () => {
+    disconnect = observeActiveNavigation(viewport, setAvailable)
+  })
+  return () => {
+    stopWaiting()
+    disconnect?.()
+  }
+}
+
+function observeActiveNavigation(viewport: HTMLElement, setAvailable: (value: number) => void) {
   const win = viewport.ownerDocument.defaultView ?? window
   const activeSizing = viewport.parentElement
   let geometryDirty = true
+  let discoveryDirty = true
   let points: number[] = []
   let hasRange = false
   let looping = false
   let updateFrame = 0
   const update = () => {
+    if (discoveryDirty) {
+      watchSlides()
+      discoveryDirty = false
+    }
     if (geometryDirty) {
       hasRange = viewport.scrollWidth > viewport.clientWidth + 2
       looping = viewport.hasAttribute("data-kniff-loop") && hasRange
@@ -98,9 +114,8 @@ export function observeNavigation(viewport: HTMLElement, setAvailable: (value: n
     if (activeSizing) resize.observe(activeSizing)
     for (const slide of slideBoxes(viewport)) resize.observe(slide)
   }
-  watchSlides()
   const mutation = new MutationObserver((records) => {
-    if (records.some((record) => record.type === "childList")) watchSlides()
+    if (records.some((record) => record.type === "childList")) discoveryDirty = true
     invalidate()
   })
   mutation.observe(viewport, {
@@ -114,7 +129,7 @@ export function observeNavigation(viewport: HTMLElement, setAvailable: (value: n
   for (const event of ["scroll", "scrollend", "kniff-scroll-navigation"])
     viewport.addEventListener(event, scheduleUpdate, { passive: true })
   viewport.addEventListener("kniff-groups-changed", invalidate)
-  update()
+  scheduleUpdate()
   return () => {
     win.cancelAnimationFrame(updateFrame)
     viewport.removeEventListener("kniff-groups-changed", invalidate)
@@ -196,7 +211,7 @@ function connectOverflowNavigation(
     attributeFilter: ["style", "class", "hidden", "aria-label", "data-framer-name"],
   })
   win.addEventListener("resize", scheduleSelection)
-  refreshSelection()
+  scheduleSelection()
   return {
     refresh: refreshSelection,
     dispose: () => {
@@ -229,18 +244,25 @@ export function useOverflowNavigation(
       return
     }
 
-    const connection = connectOverflowNavigation(id.trim(), button, viewportRef, setAvailable)
-    refreshRef.current = connection.refresh
+    let connection: ReturnType<typeof connectOverflowNavigation> | undefined
+    const stopWaiting = whenCarouselNear(button, () => {
+      connection = connectOverflowNavigation(id.trim(), button, viewportRef, setAvailable)
+      refreshRef.current = connection.refresh
+    })
     return () => {
+      stopWaiting()
       refreshRef.current = null
-      connection.dispose()
+      connection?.dispose()
     }
   }, [buttonRef, enabled, id])
 
   const move = (direction: number) => {
+    if (buttonRef.current) activateCarousel(buttonRef.current)
     refreshRef.current?.()
     const viewport = viewportRef.current
-    if (viewport) moveOverflowViewport(viewport, direction)
+    if (!viewport) return
+    activateCarousel(viewport)
+    moveOverflowViewport(viewport, direction)
   }
   return { available, move }
 }

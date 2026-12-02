@@ -3,6 +3,8 @@ import { installAutoMove } from "../carousel/autoMove.tsx"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { installAutoStep } from "../carousel/autoStep.tsx"
 import { useEffect, type RefObject } from "react"
+// @ts-ignore Framer cannot resolve local code-file imports.
+import { whenCarouselNear } from "../carousel/snapGeometry.ts"
 
 interface AutoMoveOptions {
   styleRef: RefObject<HTMLStyleElement>
@@ -39,16 +41,43 @@ export function useAutoMove({
       attempts = 0
     let cancelled = false
     let dispose: (() => void) | undefined
-    const install = () => {
+    let loopReadyObserver: MutationObserver | undefined
+    const waiting: (() => void)[] = []
+    let selected = false
+    const watch = () => {
       if (cancelled) return
       const doc = styleRef.current?.ownerDocument ?? document
-      const viewport =
-        registeredViewport ??
-        Array.from(doc.querySelectorAll<HTMLElement>(viewportSelector)).find(
-          (el) => el.getClientRects().length && el.clientWidth,
-        )
-      if (!viewport || (loop && !viewport.hasAttribute("data-kniff-loop-ready"))) {
-        if (++attempts < 120) frame = requestAnimationFrame(install)
+      const viewports = registeredViewport
+        ? [registeredViewport]
+        : Array.from(doc.querySelectorAll<HTMLElement>(viewportSelector))
+      if (!viewports.length) {
+        if (++attempts < 120) frame = requestAnimationFrame(watch)
+        return
+      }
+      for (const viewport of viewports) {
+        if (selected) break
+        waiting.push(whenCarouselNear(viewport, () => {
+          if (selected || cancelled) return
+          if (!registeredViewport && !viewport.clientWidth) return
+          selected = true
+          for (const stop of waiting) stop()
+          install(viewport)
+        }))
+      }
+    }
+    const install = (viewport: HTMLElement) => {
+      if (cancelled) return
+      if (loop && !viewport.hasAttribute("data-kniff-loop-ready")) {
+        loopReadyObserver = new MutationObserver(() => {
+          if (!viewport.hasAttribute("data-kniff-loop-ready")) return
+          loopReadyObserver?.disconnect()
+          loopReadyObserver = undefined
+          frame = requestAnimationFrame(() => install(viewport))
+        })
+        loopReadyObserver.observe(viewport, {
+          attributes: true,
+          attributeFilter: ["data-kniff-loop-ready"],
+        })
         return
       }
       dispose =
@@ -67,10 +96,12 @@ export function useAutoMove({
               stopOnLastSlide: autoMoveStopOnLastSlide,
             })
     }
-    frame = requestAnimationFrame(install)
+    frame = requestAnimationFrame(watch)
     return () => {
       cancelled = true
       cancelAnimationFrame(frame)
+      for (const stop of waiting) stop()
+      loopReadyObserver?.disconnect()
       dispose?.()
     }
   }, [

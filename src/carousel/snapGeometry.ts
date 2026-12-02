@@ -31,6 +31,65 @@ export function cssTransform(value: SlideTransform = {}, perspective: number) {
   return transforms.join(" ")
 }
 
+export function isBoxlessSlideWrapper(child: HTMLElement): boolean {
+  return (
+    child.style.display === "contents" ||
+    child.matches(".ssr-variant, [data-kniff-loop-original], [data-kniff-loop-copy]")
+  )
+}
+
+interface CarouselActivation {
+  activate: () => void
+  callbacks: Set<() => void>
+  stop: () => void
+}
+
+const activatedCarousels = new WeakSet<HTMLElement>()
+const pendingCarousels = new WeakMap<HTMLElement, CarouselActivation>()
+const intentEvents = ["pointerdown", "focusin", "click"]
+
+export function activateCarousel(viewport: HTMLElement) {
+  const pending = pendingCarousels.get(viewport)
+  if (pending) pending.activate()
+  else activatedCarousels.add(viewport)
+}
+
+export function whenCarouselNear(viewport: HTMLElement, start: () => void): () => void {
+  if (activatedCarousels.has(viewport) || typeof IntersectionObserver === "undefined") {
+    start()
+    return () => {}
+  }
+  let pending = pendingCarousels.get(viewport)
+  if (!pending) {
+    const callbacks = new Set<() => void>()
+    const activate = () => {
+      stop()
+      activatedCarousels.add(viewport)
+      for (const callback of callbacks) callback()
+      callbacks.clear()
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting && entry.boundingClientRect.width > 0) activate()
+    }, { rootMargin: "600px" })
+    const stop = () => {
+      observer.disconnect()
+      for (const event of intentEvents) viewport.removeEventListener(event, activate, true)
+      pendingCarousels.delete(viewport)
+    }
+    pending = { activate, callbacks, stop }
+    pendingCarousels.set(viewport, pending)
+    for (const event of intentEvents) viewport.addEventListener(event, activate, true)
+    observer.observe(viewport)
+  }
+  const activation = pending
+  activation.callbacks.add(start)
+  return () => {
+    activation.callbacks.delete(start)
+    if (!activation.callbacks.size && pendingCarousels.get(viewport) === activation)
+      activation.stop()
+  }
+}
+
 // Responsive Framer variants use boxless wrappers; measure their rendered slide.
 export function slideBoxes(parent: Element, visit?: (child: HTMLElement) => void): HTMLElement[] {
   return Array.from(parent.children).flatMap((child) => {
@@ -38,7 +97,7 @@ export function slideBoxes(parent: Element, visit?: (child: HTMLElement) => void
     if (child.hasAttribute("data-kniff-snap-marker")) return []
     visit?.(child)
     if (child.hasAttribute("data-kniff-ssr-loop-copy")) return []
-    if (getComputedStyle(child).display === "contents") return slideBoxes(child, visit)
+    if (isBoxlessSlideWrapper(child)) return slideBoxes(child, visit)
     if (
       child.matches(
         "[data-kniff-ramka-settings], [data-kniff-preview-settings], [data-kniff-carousel-settings]",
@@ -129,7 +188,6 @@ export function dotSlides(viewport: HTMLElement): HTMLElement[] {
   const slides = slideBoxes(viewport).filter(
     (slide) =>
       (!slide.hasAttribute("data-kniff") || slide.hasAttribute("data-kniff-end-stop")) &&
-      slide.style.scrollSnapAlign !== "none" &&
       (!grouped || slide.hasAttribute("data-kniff-group")),
   )
   if (viewport.hasAttribute("data-kniff-loop")) return slides

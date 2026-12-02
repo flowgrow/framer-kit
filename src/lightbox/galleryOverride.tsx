@@ -324,8 +324,55 @@ function createGalleryOverride<P extends object>(
 
 // Each React-rendered loop cycle owns its real triggers and morph targets.
 // Its logical gallery contains one set of images, never all repeated cycles.
+const copyFocusTargets = [
+  "a[href]", "area[href]", "button", "input", "select", "textarea",
+  "iframe", "object", "embed", "summary", "audio[controls]", "video[controls]",
+  "[tabindex]", '[contenteditable]:not([contenteditable="false"])',
+].join(",")
+
 const LoopScopeFrame = forwardRef<HTMLSpanElement, React.HTMLAttributes<HTMLSpanElement>>(
-  (props, ref) => <span {...props} ref={ref} />,
+  (props, ref) => {
+    const copyRef = useRef<HTMLSpanElement | null>(null)
+    const setRef = useCallback((element: HTMLSpanElement | null) => {
+      copyRef.current = element
+      assignRef(ref, element)
+    }, [ref])
+    const isRuntimeCopy = "data-kniff-loop-copy" in props
+
+    React.useEffect(() => {
+      const copy = copyRef.current
+      if (!copy || !isRuntimeCopy) return
+      const suppress = (element: Element) => {
+        if (element.matches(copyFocusTargets) && element.getAttribute("tabindex") !== "-1") {
+          element.setAttribute("tabindex", "-1")
+        }
+      }
+      const suppressSubtree = (root: Element) => {
+        suppress(root)
+        root.querySelectorAll(copyFocusTargets).forEach(suppress)
+      }
+
+      // Keep pointer activation on the visual copies while removing their tab stops.
+      copy.querySelectorAll(copyFocusTargets).forEach(suppress)
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          if (record.type === "attributes") suppress(record.target as Element)
+          for (const node of record.addedNodes) {
+            if (node instanceof Element) suppressSubtree(node)
+          }
+        }
+      })
+      observer.observe(copy, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ["tabindex", "href", "contenteditable", "controls"],
+      })
+      return () => observer.disconnect()
+    }, [isRuntimeCopy])
+
+    return <span {...props} ref={setRef} />
+  },
 )
 export const RamkaLoopScope = createGalleryOverride(LoopScopeFrame, true)
 

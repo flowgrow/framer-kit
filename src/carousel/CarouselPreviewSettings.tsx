@@ -11,7 +11,7 @@ import { useAutoMove } from "../hooks/useAutoMove.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import type { KniffCarouselSettingsProps } from "./KniffCarouselSettings.tsx"
 // @ts-ignore Framer cannot resolve local code-file imports.
-import { cssTransform, previousSlideEffect, slideBoxes, snapPosition } from "./snapGeometry.ts"
+import { cssTransform, previousSlideEffect, slideBoxes, snapPosition, whenCarouselNear } from "./snapGeometry.ts"
 import { useContext, useLayoutEffect, useRef } from "react"
 
 function target(id: string) {
@@ -93,9 +93,7 @@ export function CarouselPreviewSettings({
   const nextOpacity = slideTransforms?.next?.opacity ?? 1
   const hasTransform = Boolean(previous || current || next)
   const hasOpacity = previousOpacity !== 1 || currentOpacity !== 1 || nextOpacity !== 1
-  const singleSlideBy = !slideByAuto && (slideBy ?? 1) === 1
-  const transformEnabled =
-    singleSlideBy && Boolean(slideTransforms?.enabled) && (hasTransform || hasOpacity)
+  const transformEnabled = slideTransforms?.enabled && (hasTransform || hasOpacity)
   useLayoutEffect(() => {
     if (!viewportSelector) return
     const scope = styleRef.current?.closest(boundary)
@@ -122,6 +120,14 @@ export function CarouselPreviewSettings({
     // while scrolling. Snap to untransformed markers that mirror each slide's layout box.
     const markers = new Map<HTMLElement, HTMLSpanElement>()
     const syncMarkers = () => {
+      // Read every slide before inserting or updating any marker.
+      const measurements = slides.map((slide) => ({
+        slide,
+        left: slide.offsetLeft,
+        width: slide.offsetWidth,
+        snap: slide.style.getPropertyValue("scroll-snap-align") || align,
+        margin: slide.style.getPropertyValue("scroll-margin-right"),
+      }))
       if (!el.hasAttribute("data-kniff-snap-markers"))
         el.setAttribute("data-kniff-snap-markers", "")
       const live = new Set(slides)
@@ -131,7 +137,7 @@ export function CarouselPreviewSettings({
           markers.delete(slide)
           delete slide.dataset.kniffSnapAlign
         }
-      for (const slide of slides) {
+      for (const { slide, left, width, snap, margin } of measurements) {
         let marker = markers.get(slide)
         if (!marker) {
           marker = document.createElement("span")
@@ -141,22 +147,18 @@ export function CarouselPreviewSettings({
           el.append(marker)
           markers.set(slide, marker)
         }
-        const snap = slide.style.getPropertyValue("scroll-snap-align") || align
         if (slide.dataset.kniffSnapAlign !== snap) slide.dataset.kniffSnapAlign = snap
         const values: [string, string][] = [
-          ["left", `${slide.offsetLeft}px`],
-          ["width", `${slide.offsetWidth}px`],
+          ["left", `${left}px`],
+          ["width", `${width}px`],
           ["scroll-snap-align", snap],
-          ["scroll-margin-right", slide.style.getPropertyValue("scroll-margin-right")],
+          ["scroll-margin-right", margin],
         ]
         for (const [property, value] of values)
           if (marker.style.getPropertyValue(property) !== value)
             marker.style.setProperty(property, value)
       }
     }
-    const position = el.style.position
-    const needsPosition = getComputedStyle(el).position === "static"
-    if (needsPosition) el.style.position = "relative"
     const refresh = () => {
       frame = 0
       if (discoveryDirty) {
@@ -259,28 +261,31 @@ export function CarouselPreviewSettings({
         if (inlineLayout(oldValue) !== inlineLayout(style)) invalidate()
       }
     })
-    window.addEventListener("resize", invalidateDiscovery)
-    mutations.observe(el, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeOldValue: true,
-      attributeFilter: [
-        "class",
-        "style",
-        "hidden",
-        "data-kniff",
-        "data-kniff-ignore-slide",
-        "data-kniff-ramka-settings",
-        "data-kniff-preview-settings",
-        "data-kniff-carousel-settings",
-      ],
+    const stopWaiting = whenCarouselNear(el, () => {
+      window.addEventListener("resize", invalidateDiscovery)
+      mutations.observe(el, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeOldValue: true,
+        attributeFilter: [
+          "class",
+          "style",
+          "hidden",
+          "data-kniff",
+          "data-kniff-ignore-slide",
+          "data-kniff-ramka-settings",
+          "data-kniff-preview-settings",
+          "data-kniff-carousel-settings",
+        ],
+      })
+      resize.observe(el)
+      el.addEventListener("kniff-loop-reposition", reposition)
+      el.addEventListener("scroll", schedule, { passive: true })
+      schedule()
     })
-    resize.observe(el)
-    el.addEventListener("kniff-loop-reposition", reposition)
-    el.addEventListener("scroll", schedule, { passive: true })
-    refresh()
     return () => {
+      stopWaiting()
       mutations.disconnect()
       resize.disconnect()
       window.removeEventListener("resize", invalidateDiscovery)
@@ -293,7 +298,6 @@ export function CarouselPreviewSettings({
         delete slide.dataset.kniffSnapAlign
       }
       el.removeAttribute("data-kniff-snap-markers")
-      if (needsPosition) el.style.position = position
     }
   }, [
     registeredViewport,
@@ -357,10 +361,6 @@ ${boundary} ${viewport} {
     align !== "start"
       ? `max(0px, calc((100% - ${ssrSlideWidth}) * ${align === "end" ? 1 : 0.5}))`
       : "0px"
-  const ssrLeadX =
-    align === "start"
-      ? "var(--kniff-pad-left, 0px)"
-      : `calc(var(--kniff-pad-left, 0px) + max(0px, calc((var(--kniff-lead-box) - var(--kniff-lead-first)) * ${align === "end" ? 1 : 0.5})))`
   const firstSlideMargin = includeEdgeSpace && !loop ? ssrFirstMargin : "0px"
   const lastSlideMargin =
     includeEdgeSpace && !loop && align !== "end"
@@ -381,8 +381,8 @@ ${boundary} ${viewport} {
       ${effectDecls(current, currentOpacity)}
     }
   }
-  > :is([data-kniff-ssr-loop-copy], [data-kniff-loop-copy]:has(~ [data-kniff-loop-original])) > :where(:not(.ssr-variant)),
-  > :is([data-kniff-ssr-loop-copy], [data-kniff-loop-copy]:has(~ [data-kniff-loop-original])) > :where(.ssr-variant) > * {
+  > [data-kniff-loop-copy]:has(~ [data-kniff-loop-original]) > :where(:not(.ssr-variant)),
+  > [data-kniff-loop-copy]:has(~ [data-kniff-loop-original]) > :where(.ssr-variant) > * {
     &:not([data-kniff-slide-position], [data-kniff], [data-kniff-ignore-slide], :has([data-kniff-ignore-slide])) {
       ${effectDecls(previous, previousOpacity)}
     }
@@ -398,11 +398,13 @@ div[data-framer-name]:has(> style[data-kniff-preview-settings]) {
   initial-value: 0px;
 }
 ${boundaryCSS}
+:where(${viewport}) {
+  position: relative;
+}
 ${viewport} {
   --kniff-slide-transition: ${customTransition ? JSON.stringify(slideTransition) : "initial"};
   --kniff-initial-align: ${align};
   --kniff-initial-position: ${align === "start" ? "0%" : align === "end" ? "100%" : "50%"};
-  position: relative;
   display: flex !important;
   flex-wrap: nowrap !important;
   box-sizing: border-box;
@@ -475,7 +477,7 @@ ${viewport} {
   ${
     loop
       ? `
-  /* Before hydration, align the first slide in-flow and position the leading loop copy absolutely. */
+  /* Align the first slide while the viewport is waiting for its loop copies. */
   &:not([data-kniff-loop]):not(:has(> [data-kniff-loop-copy])) {
     ${
       align !== "start"
@@ -483,33 +485,6 @@ ${viewport} {
       margin-inline-start: ${ssrFirstMargin};
     }`
         : ""
-    }
-    > [data-kniff-ssr-loop-copy] {
-      --kniff-lead-box: calc(100% - var(--kniff-pad-left, 0px) - var(--kniff-pad-right, 0px));
-      --kniff-lead-first: calc(var(--kniff-lead-box) * var(--kniff-ssr-first-group-pct, var(--kniff-ssr-first-pct, 0)) + var(--kniff-ssr-first-group-px, var(--kniff-ssr-first-px, 0px)));
-      --kniff-lead-x: ${ssrLeadX};
-      display: flex !important;
-      position: absolute !important;
-      top: var(--kniff-pt, 0px) !important;
-      bottom: var(--kniff-pb, 0px) !important;
-      right: calc(100% - var(--kniff-lead-x) + var(--kniff-gap, 0px)) !important;
-      left: auto !important;
-      width: var(--kniff-lead-box) !important;
-      flex-direction: row !important;
-      flex-wrap: nowrap !important;
-      justify-content: flex-end !important;
-      align-items: inherit !important;
-      gap: inherit !important;
-      column-gap: inherit !important;
-      overflow: visible !important;
-      pointer-events: none !important;
-      user-select: none !important;
-    }
-    > [data-kniff-ssr-loop-copy] > :where(:not(.ssr-variant)),
-    > [data-kniff-ssr-loop-copy] > :where(.ssr-variant) > * {
-      flex-shrink: 0 !important;
-      margin-inline: 0 !important;
-      scroll-snap-align: none !important;
     }
   }`
       : ""

@@ -255,8 +255,6 @@ export const kniffCarouselSettingsPropertyControls = {
   slideTransforms: {
     type: ControlType.Object,
     title: "Effects",
-    hidden: (props: KniffCarouselSettingsProps) =>
-      props.slideByAuto === true || (props.slideBy ?? 1) !== 1,
     controls: {
       enabled: {
         type: ControlType.Boolean,
