@@ -246,3 +246,17 @@ test("initialized carousel stays visible and retains its images", async ({ page 
   await page.keyboard.press("Escape")
   await expect(page.getByRole("dialog")).toBeHidden()
 })
+
+test("integration thumbnails open their own lightbox images", async ({ page }) => {
+  await page.goto("/kit-integration-test", { waitUntil: "domcontentloaded" })
+  await expect(page.locator("[data-kniff-loop-ready]:visible").first()).toBeVisible()
+  for (const name of ["Thumbnail 4", "Thumbnail 9"]) {
+    const trigger = page.locator(`[data-framer-name="${name}"]:visible`).first()
+    const imagePath = await trigger.locator("img").first().evaluate(img => new URL((img as HTMLImageElement).src).pathname)
+    await trigger.click()
+    const active = page.getByRole("dialog").locator("[data-ramka-item][data-active] img")
+    await expect.poll(() => active.first().evaluate(img => new URL((img as HTMLImageElement).currentSrc).pathname)).toBe(imagePath)
+    await page.keyboard.press("Escape")
+    await expect(page.getByRole("dialog")).toBeHidden()
+  }
+})

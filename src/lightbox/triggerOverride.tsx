@@ -61,12 +61,12 @@ function createTriggerOverride<P extends object>(
     } | null>(null)
     const layerProps = props as P & FramerLayerProps
 
-    // Claim a unique index synchronously on the first gallery render. Waiting
-    // for the DOM registry made every Framer trigger briefly mount at index 0;
-    // Ramka could then retain a stale morph target for that index.
-    const claimedIndex = claimTriggerIndex?.(triggerId) ?? 0
-    const index = claimedIndex
-    const item = gallery?.items.find((entry: { id: string }) => entry.id === triggerId)
+    // Registration order survives remounts and can contain gaps. Ramka's
+    // public slide indices are positions in the currently rendered items array.
+    const registrationIndex = claimTriggerIndex?.(triggerId) ?? 0
+    const position = gallery?.items.findIndex((entry: { id: string }) => entry.id === triggerId) ?? -1
+    const item = gallery?.items[position]
+    const index = position >= 0 ? position : -1 - registrationIndex
 
     const mergedRef = useCallback(
       (node: unknown) => {
@@ -79,15 +79,15 @@ function createTriggerOverride<P extends object>(
 
     useLayoutEffect(() => {
       if (!registerTrigger || !element) return
-      return registerTrigger(triggerId, index, element, viewport)
-    }, [element, index, registerTrigger, triggerId, viewport])
+      return registerTrigger(triggerId, registrationIndex, element, viewport)
+    }, [element, registrationIndex, registerTrigger, triggerId, viewport])
 
     useEffect(() => {
       if (!refreshTrigger || !element || typeof MutationObserver === "undefined") {
         return
       }
 
-      const refresh = () => refreshTrigger(triggerId, index, element, viewport)
+      const refresh = () => refreshTrigger(triggerId, registrationIndex, element, viewport)
       const observer = new MutationObserver(refresh)
       observer.observe(element, {
         subtree: true,
@@ -113,7 +113,7 @@ function createTriggerOverride<P extends object>(
         element.removeEventListener("load", refresh, true)
         element.removeEventListener("kniff-lightbox-content-change", refresh)
       }
-    }, [element, index, refreshTrigger, triggerId, viewport])
+    }, [element, registrationIndex, refreshTrigger, triggerId, viewport])
 
     useLayoutEffect(() => {
       const triggerState = triggerStateRef.current
@@ -136,9 +136,14 @@ function createTriggerOverride<P extends object>(
         id={`kniff-ramka-trigger-${triggerId.replace(/:/g, "")}`}
         index={index}
         data-kniff-lightbox-trigger=""
-        onClickCapture={(event: React.MouseEvent<HTMLElement>) =>
-          gallery.prepareOpen(index, viewport?.contains(event.currentTarget) ? viewport : null)
-        }
+        onClickCapture={(event: React.MouseEvent<HTMLElement>) => {
+          if (position < 0) {
+            event.preventDefault()
+            event.stopPropagation()
+            return
+          }
+          gallery.prepareOpen(position, viewport?.contains(event.currentTarget) ? viewport : null)
+        }}
         role="button"
         tabIndex={gallery.isLoopCopy ? -1 : 0}
         onKeyDown={(event: React.KeyboardEvent<HTMLElement>) => {

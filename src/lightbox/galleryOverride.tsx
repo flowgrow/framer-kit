@@ -179,7 +179,7 @@ function createGalleryOverride<P extends object>(
     const applyMorphCrop = useCallback(
       (index: number) => {
         if (!config.viewTransition) return
-        const item = items.find((entry) => entry.index === index)
+        const item = items[index]
         const position = triggerCropPosition(
           item?.slots?.content ? null : (item?.morphElement ?? null),
         )
@@ -212,7 +212,7 @@ function createGalleryOverride<P extends object>(
       (index: number | null) => {
         if (index === null || index === syncedIndexRef.current) return
         if (config.viewTransition && config.morphTo === "origin") return
-        const item = items.find((entry) => entry.index === index)
+        const item = items[index]
         const viewport = item?.carouselViewport
         if (!item || !viewport?.contains(item.element)) return
         syncSnapToElement(viewport, item.element)
