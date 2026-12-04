@@ -185,11 +185,6 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
       const element = node?.parentElement
       if (element) React.startTransition(() => setViewport(element))
     }, [])
-    useIsomorphicLayoutEffect(() => {
-      if (viewport && viewport.getAttribute("data-kniff-viewport") !== id) {
-        viewport.setAttribute("data-kniff-viewport", id)
-      }
-    }, [viewport, id])
     useEffect(() => {
       if (!viewport || !register) return
       React.startTransition(() => register(viewport))

@@ -42,13 +42,7 @@ export function CarouselPreviewSettings({
   const viewportSelector =
     scope?.viewportSelector ?? (containerID.trim() ? target(containerID) : "")
   const boundary = scope?.boundarySelector ?? "body"
-  const registeredViewport: HTMLElement | null =
-    scope?.viewport ??
-    (typeof document !== "undefined" && viewportSelector
-      ? ((styleRef.current?.closest(boundary) ?? document).querySelector(
-          viewportSelector,
-        ) as HTMLElement | null)
-      : null)
+  const registeredViewport: HTMLElement | null = scope?.viewport ?? null
   const includeEdgeSpace = loop || edgeSpace
   const by: SlideBy =
     slideByAuto || slideBy === "auto" ? "auto" : Math.max(1, Math.floor(Number(slideBy) || 1))
@@ -96,8 +90,8 @@ export function CarouselPreviewSettings({
   const transformEnabled = slideTransforms?.enabled && (hasTransform || hasOpacity)
   useLayoutEffect(() => {
     if (!viewportSelector) return
-    const scope = styleRef.current?.closest(boundary)
-    const el: HTMLElement | null = registeredViewport ?? scope?.querySelector(viewportSelector)
+    const el: HTMLElement | null = registeredViewport ??
+      (!scope ? styleRef.current?.ownerDocument.querySelector(viewportSelector) : null)
     if (!el) return
     let slides: HTMLElement[] = []
     let points: number[] = []

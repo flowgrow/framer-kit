@@ -1,8 +1,6 @@
 import * as React from "react"
 import { RenderTarget } from "framer"
 
-const useIsomorphicLayoutEffect = typeof document !== "undefined" ? React.useLayoutEffect : React.useEffect
-
 export interface CarouselSSRMeta {
   viewportClassName?: string
   viewportInlineStyle?: React.CSSProperties
@@ -33,21 +31,10 @@ function withKniffContextBoundary<P extends object>(
   _internal?: undefined,
 ): React.ComponentType<P> {
   const Override = React.forwardRef<unknown, P>((props, ref) => {
-    const id = React.useId()
-    const boundary = React.useRef<HTMLElement | null>(null)
-    const mergedRef = React.useCallback((node: unknown) => {
-      boundary.current = node instanceof HTMLElement ? node : null
-      if (typeof ref === "function") ref(node)
-      else if (ref) ref.current = node
-    }, [ref])
-    useIsomorphicLayoutEffect(() => {
-      // Framer's breakpoint variants can leave the server-generated ID in the DOM.
-      const el = boundary.current
-      if (el && el.getAttribute("data-kniff-boundary") !== id) {
-        el.setAttribute("data-kniff-boundary", id)
-      }
-    }, [id])
+    const renderId = React.useId()
     const [viewport, setViewport] = React.useState<HTMLElement | null>(null)
+    // Registration gives React a new selector to commit after hydration, including the stylesheet.
+    const id = viewport ? `${renderId}-mounted` : renderId
     const [settings, setSettings] = React.useState<string | null>(null)
     const register = React.useCallback((next: React.SetStateAction<HTMLElement | null>) => {
       React.startTransition(() => setViewport(next))
@@ -73,7 +60,7 @@ function withKniffContextBoundary<P extends object>(
       <CarouselContext.Provider value={scope}>
         <SetCarouselSettingsSnapshot.Provider value={updateSettings}>
           <CarouselSettingsSnapshot.Provider value={settings}>
-            {React.createElement(Component, { ...props, ref: mergedRef, "data-kniff-boundary": id } as P)}
+            {React.createElement(Component, { ...props, ref, "data-kniff-boundary": id } as P)}
           </CarouselSettingsSnapshot.Provider>
         </SetCarouselSettingsSnapshot.Provider>
       </CarouselContext.Provider>
