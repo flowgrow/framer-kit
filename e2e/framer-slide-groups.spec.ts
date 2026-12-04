@@ -256,7 +256,18 @@ test("integration thumbnails open their own lightbox images", async ({ page }) =
     await trigger.click()
     const active = page.getByRole("dialog").locator("[data-ramka-item][data-active] img")
     await expect.poll(() => active.first().evaluate(img => new URL((img as HTMLImageElement).currentSrc).pathname)).toBe(imagePath)
+    // A crossfade also closes the dialog. Check that the actual clicked image
+    // receives the named view-transition snapshot used for the closing morph.
+    await trigger.locator("img").first().evaluate(img => {
+      const observer = new MutationObserver(() => {
+        if (!(img as HTMLElement).style.viewTransitionName || (img as HTMLElement).style.viewTransitionName === "none") return
+        img.setAttribute("data-test-close-morph", "captured")
+        observer.disconnect()
+      })
+      observer.observe(img, { attributes: true, attributeFilter: ["style"] })
+    })
     await page.keyboard.press("Escape")
+    await expect(trigger.locator("img").first()).toHaveAttribute("data-test-close-morph", "captured")
     await expect(page.getByRole("dialog")).toBeHidden()
   }
 })
