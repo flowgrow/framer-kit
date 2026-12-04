@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/lightbox/carouselSync.ts — follow AGENTS.md and verify both copies before publishing.
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { slideBoxes, snapPosition } from "../carousel/snapGeometry.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.

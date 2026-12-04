@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/hooks/useReactLoop.ts — follow AGENTS.md and verify both copies before publishing.
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { slideBoxes, slideRect, snapPosition, whenCarouselNear } from "../carousel/snapGeometry.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.
@@ -12,7 +13,29 @@ export function useReactLoop(
   registeredViewport: HTMLElement | null,
 ) {
   useLayoutEffect(() => {
-    if (!selector || !loop) return
+    if (!selector) return
+    if (!loop) {
+      let frame = 0
+      let retry = 0
+      let cancelled = false
+      const disable = () => {
+        if (cancelled) return
+        const scroller =
+          registeredViewport ??
+          (styleRef.current?.ownerDocument ?? document).querySelector<HTMLElement>(selector)
+        if (!scroller) return
+        if (!scroller.querySelector(":scope > [data-kniff-ssr-loop-copy]")) return
+        scroller.dispatchEvent(new CustomEvent("kniff-loop-render", { detail: false }))
+        if (++retry < 30 && scroller.querySelector(":scope > [data-kniff-ssr-loop-copy]")) {
+          frame = requestAnimationFrame(disable)
+        }
+      }
+      disable()
+      return () => {
+        cancelled = true
+        cancelAnimationFrame(frame)
+      }
+    }
     const findViewport = () =>
       registeredViewport ??
       (styleRef.current?.ownerDocument ?? document).querySelector<HTMLElement>(selector)

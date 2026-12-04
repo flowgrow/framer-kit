@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/lightbox/galleryOverride.tsx — follow AGENTS.md and verify both copies before publishing.
 // @ts-ignore Remote ESM module has no Framer TypeScript declarations.
 import * as Lightbox from "https://cdn.jsdelivr.net/gh/flowgrow/ramka@1fc1f3f47fec00aff45e721f7627a20b1efdfccd/companion-dist/lightbox.mjs"
 type NavigationSource = "trigger" | "keyboard" | "thumbnail" | "button" | "scroll" | "imperative"
@@ -60,7 +61,7 @@ function isOffCenterPosition(position: string): boolean {
   )
 }
 
-function assignRef(ref: React.ForwardedRef<unknown>, value: unknown): void {
+function assignRef<T>(ref: React.ForwardedRef<T>, value: T | null): void {
   if (typeof ref === "function") ref(value)
   else if (ref) ref.current = value
 }

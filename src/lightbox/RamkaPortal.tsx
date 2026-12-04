@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/lightbox/RamkaPortal.tsx — follow AGENTS.md and verify both copies before publishing.
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { lightboxContentGrid, lightboxContentStyle } from "./context.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.

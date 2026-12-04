@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/lightbox/presetStyles.ts — follow AGENTS.md and verify both copies before publishing.
 // Adapted from Ramka’s default CSS preset: https://ramka-docs.vercel.app/presets/default
 export const ramkaPresetCSS = `
 .kniff-ramka-lb-portal {

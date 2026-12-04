@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/carousel/snapNavigation.ts — follow AGENTS.md and verify both copies before publishing.
 import { animate, type Transition } from "framer-motion"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { dotSlides, isOriginalSlide, overflowSnapPoints, snapPosition } from "./snapGeometry.ts"

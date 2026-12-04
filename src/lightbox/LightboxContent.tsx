@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/lightbox/LightboxContent.tsx — follow AGENTS.md and verify both copies before publishing.
 import { addPropertyControls, ControlType, RenderTarget } from "framer"
 import { createPortal } from "react-dom"
 import {

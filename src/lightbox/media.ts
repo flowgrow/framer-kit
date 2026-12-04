@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/lightbox/media.ts — follow AGENTS.md and verify both copies before publishing.
 // @ts-ignore Framer cannot resolve local code-file imports.
 import type { RamkaMediaItem } from "./types.ts"
 

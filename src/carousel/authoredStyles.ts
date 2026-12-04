@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/carousel/authoredStyles.ts — follow AGENTS.md and verify both copies before publishing.
 import * as Framer from "framer"
 import type { CSSProperties } from "react"
 // @ts-ignore Framer cannot resolve local code-file imports.

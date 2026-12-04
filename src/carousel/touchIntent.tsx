@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/carousel/touchIntent.tsx — follow AGENTS.md and verify both copies before publishing.
 interface TouchIntentOptions {
   start: () => void
   end: () => void

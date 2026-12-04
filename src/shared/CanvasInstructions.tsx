@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/shared/CanvasInstructions.tsx — follow AGENTS.md and verify both copies before publishing.
 import type { CSSProperties, ReactNode } from "react"
 
 function CanvasInstructionsImpl({

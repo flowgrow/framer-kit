@@ -177,7 +177,7 @@ test("trackpad wheel bursts cross loop seams without mid-gesture repositioning",
   isMobile,
 }) => {
   test.skip(isMobile, "Trackpad input is a desktop interaction")
-  await page.goto("/carousel/default")
+  await page.goto("/carousel/group-loop-test")
   const track = page.locator("[data-kniff-viewport]:visible").first()
   await expect(track).toHaveAttribute("data-kniff-loop-ready", "")
   await track.scrollIntoViewIfNeeded()

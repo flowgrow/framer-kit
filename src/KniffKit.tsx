@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/KniffKit.tsx — follow AGENTS.md and verify both copies before publishing.
 import type { ComponentType } from "react"
 // @ts-ignore Framer resolves shared code module URLs at runtime.
 import * as KniffOverrides from "https://framer.com/m/Overrides-wfAwh2bud0hX.js"

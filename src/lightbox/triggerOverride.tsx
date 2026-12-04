@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/lightbox/triggerOverride.tsx — follow AGENTS.md and verify both copies before publishing.
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { CarouselContext } from "../carousel/carouselContext.tsx"
 // @ts-ignore Remote ESM module has no Framer TypeScript declarations.

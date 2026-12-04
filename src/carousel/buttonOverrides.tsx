@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/carousel/buttonOverrides.tsx — follow AGENTS.md and verify both copies before publishing.
 import * as React from "react"
 import { RenderTarget } from "framer"
 // @ts-ignore Framer cannot resolve local code-file imports.

@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/carousel/CarouselPreviewSettings.tsx — follow AGENTS.md and verify both copies before publishing.
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { CarouselContext } from "./carouselContext.tsx"
 // @ts-ignore Framer cannot resolve local code-file imports.
@@ -355,6 +356,10 @@ ${boundary} ${viewport} {
     align !== "start"
       ? `max(0px, calc((100% - ${ssrSlideWidth}) * ${align === "end" ? 1 : 0.5}))`
       : "0px"
+  const ssrLeadX =
+    align === "start"
+      ? "var(--kniff-pad-left, 0px)"
+      : `calc(var(--kniff-pad-left, 0px) + max(0px, calc((var(--kniff-lead-box) - var(--kniff-lead-first)) * ${align === "end" ? 1 : 0.5})))`
   const firstSlideMargin = includeEdgeSpace && !loop ? ssrFirstMargin : "0px"
   const lastSlideMargin =
     includeEdgeSpace && !loop && align !== "end"
@@ -375,8 +380,8 @@ ${boundary} ${viewport} {
       ${effectDecls(current, currentOpacity)}
     }
   }
-  > [data-kniff-loop-copy]:has(~ [data-kniff-loop-original]) > :where(:not(.ssr-variant)),
-  > [data-kniff-loop-copy]:has(~ [data-kniff-loop-original]) > :where(.ssr-variant) > * {
+  > :is([data-kniff-ssr-loop-copy], [data-kniff-loop-copy]:has(~ [data-kniff-loop-original])) > :where(:not(.ssr-variant)),
+  > :is([data-kniff-ssr-loop-copy], [data-kniff-loop-copy]:has(~ [data-kniff-loop-original])) > :where(.ssr-variant) > * {
     &:not([data-kniff-slide-position], [data-kniff], [data-kniff-ignore-slide], :has([data-kniff-ignore-slide])) {
       ${effectDecls(previous, previousOpacity)}
     }
@@ -479,6 +484,33 @@ ${viewport} {
       margin-inline-start: ${ssrFirstMargin};
     }`
         : ""
+    }
+    > [data-kniff-ssr-loop-copy] {
+      --kniff-lead-box: calc(100% - var(--kniff-pad-left, 0px) - var(--kniff-pad-right, 0px));
+      --kniff-lead-first: calc(var(--kniff-lead-box) * var(--kniff-ssr-first-group-pct, var(--kniff-ssr-first-pct, 0)) + var(--kniff-ssr-first-group-px, var(--kniff-ssr-first-px, 0px)));
+      --kniff-lead-x: ${ssrLeadX};
+      display: flex !important;
+      position: absolute !important;
+      top: var(--kniff-pt, 0px) !important;
+      bottom: var(--kniff-pb, 0px) !important;
+      right: calc(100% - var(--kniff-lead-x) + var(--kniff-gap, 0px)) !important;
+      left: auto !important;
+      width: var(--kniff-lead-box) !important;
+      flex-direction: row !important;
+      flex-wrap: nowrap !important;
+      justify-content: flex-end !important;
+      align-items: inherit !important;
+      gap: inherit !important;
+      column-gap: inherit !important;
+      overflow: visible !important;
+      pointer-events: none !important;
+      user-select: none !important;
+    }
+    > [data-kniff-ssr-loop-copy] > :where(:not(.ssr-variant)),
+    > [data-kniff-ssr-loop-copy] > :where(.ssr-variant) > * {
+      flex-shrink: 0 !important;
+      margin-inline: 0 !important;
+      scroll-snap-align: none !important;
     }
   }`
       : ""

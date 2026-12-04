@@ -1,10 +1,7 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/hooks/useAuthoredStyles.ts — follow AGENTS.md and verify both copies before publishing.
 import { useEffect, useId, useState, type CSSProperties } from "react"
 // @ts-ignore Framer cannot resolve local code-file imports.
-import {
-  authoredGroupCSS,
-  authoredVariableCSS,
-  readAuthoredCSS,
-} from "../carousel/authoredStyles.ts"
+import { authoredGroupCSS, authoredVariableCSS, readAuthoredCSS } from "../carousel/authoredStyles.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import type { SlideBy } from "./useSlideGroups.ts"
 

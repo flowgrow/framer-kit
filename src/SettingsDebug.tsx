@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/SettingsDebug.tsx — follow AGENTS.md and verify both copies before publishing.
 import { useContext, type CSSProperties } from "react"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { CarouselSettingsSnapshot } from "./carousel/carouselContext.tsx"

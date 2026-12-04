@@ -15,3 +15,7 @@
 - Default test site: https://basic-absolute-122763.framer.app (override with `FRAMER_SITE_URL`). Project: https://framer.com/projects/Framer-Kit--K1Qon7NgQ3hsY7jriAaO-6PfaN.
 - Existing test routes include `/carousel/default`, `/carousel/edge-space-off`, `/carousel/loop-off`, `/carousel/group-loop-test`, and `/cms/default`. The user also authorizes creating test pages in this project when needed.
 - Distinguish published runtime tests from Framer editor-canvas checks; do not claim that published-site tests validate canvas-only behavior or that Playwright WebKit is the installed Safari application.
+
+## Cross-machine sync
+
+Before editing, fetch origin/main and compare the complete live Kit/ file list and source with src/ at that commit. If either side changed independently, archive the live files on a dated Git branch and reconcile the differences before writing. Preserve the mirror header when creating or moving files. After edits, read back every Kit/ source, compare paths and contents byte for byte with src/, and push the verified commit. Confirm the remote SHA before publishing.

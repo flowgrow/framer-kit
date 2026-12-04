@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/carousel/autoStep.tsx — follow AGENTS.md and verify both copies before publishing.
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { atTerminalSlide, dotSlides, isOriginalSlide, snapPosition, overflowSnapPoints } from "./snapGeometry.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.

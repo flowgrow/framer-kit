@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/lightbox/context.ts — follow AGENTS.md and verify both copies before publishing.
 import { createContext, type CSSProperties, type ReactNode } from "react"
 
 // @ts-ignore Framer cannot resolve local code-file imports.

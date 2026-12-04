@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/carousel/withKniffCarousel.tsx — follow AGENTS.md and verify both copies before publishing.
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { CarouselContext } from "./carouselContext.tsx"
 import { RenderTarget } from "framer"
@@ -171,7 +172,7 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
     )
     const register = scope?.register
     const [viewport, setViewport] = useState<HTMLElement | null>(null)
-    const [loopEnabled, setLoopEnabled] = useState(false)
+    const [loopEnabled, setLoopEnabled] = useState<boolean | null>(null)
     const ref = useCallback(
       (node: unknown) => {
         const element = node instanceof HTMLElement ? node : null
@@ -220,7 +221,7 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
         dangerouslySetInnerHTML={{ __html: authored.css }}
       />
     )
-    const cycles = loopEnabled && children.length > 1 ? [-3, -2, -1, 0, 1, 2, 3] : [0]
+    const cycles = children.length < 2 || loopEnabled === false ? [0] : loopEnabled ? [-3, -2, -1, 0, 1, 2, 3] : [-1, 0]
     return (
       <CarouselContext.Provider
         value={{
@@ -262,6 +263,15 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
               >
                 {slides}
               </span>
+            ) : loopEnabled === null ? (
+              <RamkaLoopScope
+                key={cycle}
+                data-kniff-ssr-loop-copy=""
+                aria-hidden="true"
+                style={{ display: "none" }}
+              >
+                {slides}
+              </RamkaLoopScope>
             ) : (
               <RamkaLoopScope
                 key={cycle}

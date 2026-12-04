@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/lightbox/presetIcons.tsx — follow AGENTS.md and verify both copies before publishing.
 // Inline icons from Ramka’s default CSS preset.
 
 function IconXImpl() {

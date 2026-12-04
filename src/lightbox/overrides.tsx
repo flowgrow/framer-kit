@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/lightbox/overrides.tsx — follow AGENTS.md and verify both copies before publishing.
 import { RenderTarget } from "framer"
 import { createElement, forwardRef, useCallback, useRef, type ComponentType } from "react"
 

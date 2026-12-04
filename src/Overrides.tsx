@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/Overrides.tsx — follow AGENTS.md and verify both copies before publishing.
 import * as React from "react"
 import type { ComponentType } from "react"
 import { RenderTarget } from "framer"

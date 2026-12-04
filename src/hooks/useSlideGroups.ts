@@ -1,3 +1,4 @@
+// GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/hooks/useSlideGroups.ts — follow AGENTS.md and verify both copies before publishing.
 import { useLayoutEffect, type RefObject } from "react"
 // @ts-ignore Framer code-file import.
 import { slideBoxes, slideRect, whenCarouselNear } from "../carousel/snapGeometry.ts"
