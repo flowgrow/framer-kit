@@ -19,3 +19,10 @@
 ## Cross-machine sync
 
 Before editing, fetch origin/main and compare the complete live Kit/ file list and source with src/ at that commit. If either side changed independently, archive the live files on a dated Git branch and reconcile the differences before writing. Preserve the mirror header when creating or moving files. After edits, read back every Kit/ source, compare paths and contents byte for byte with src/, and push the verified commit. Confirm the remote SHA before publishing.
+
+To check parity with the Framer connector, run this read-only program in the project session. Pass its result array as JSON on stdin to `node scripts/check-framer-sync.mjs`. The command exits nonzero for missing, extra or changed files.
+
+```js
+const paths = Object.keys((await api.components.list()).project.code)
+return Promise.all(paths.filter(p => p.startsWith("Kit/")).map(async p => [p, (await api.files.read(p)).source]))
+```

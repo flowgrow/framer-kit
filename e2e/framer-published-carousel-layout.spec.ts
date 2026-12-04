@@ -119,3 +119,20 @@ test("effects keep the next slide's snap target fixed during navigation", async 
   await expect.poll(() => viewport.evaluate((el, x) => Math.abs(el.scrollLeft - x), target))
     .toBeLessThan(2)
 })
+
+test.describe("server-rendered loop", () => {
+  test.use({ javaScriptEnabled: false })
+  test("the previous slide sits one authored gap before the first slide", async ({ page }) => {
+    await page.goto("/carousel/mq-regression")
+    const viewport = page.locator("[data-kniff-viewport]:visible").first()
+    const previous = viewport.locator("[data-kniff-ssr-loop-copy] > :last-child")
+    await expect(previous).toBeVisible()
+    const error = await viewport.evaluate(el => {
+      const last = el.querySelector("[data-kniff-ssr-loop-copy] > :last-child")!
+      const first = el.querySelector("[data-kniff-loop-original] > :first-child")!
+      return first.getBoundingClientRect().left - last.getBoundingClientRect().right -
+        parseFloat(getComputedStyle(el).columnGap)
+    })
+    expect(Math.abs(error)).toBeLessThan(2)
+  })
+})
