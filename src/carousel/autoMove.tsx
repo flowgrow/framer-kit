@@ -46,7 +46,7 @@ export function installAutoMove(
   let awaitingScroll = false
   let nativeHandoff = false
   let lightboxWasOpen = viewport.hasAttribute("data-kniff-lightbox-open")
-  let lightboxClosedAt = -Infinity
+  let firstWheelAfterClose = false
   let handoffWheel = false
   let inView = false,
     suspended = true,
@@ -219,7 +219,7 @@ export function installAutoMove(
     )
       return
     win.clearTimeout(timer)
-    timer = win.setTimeout(settled, handoffWheel ? 200 : 150)
+    timer = win.setTimeout(settled, handoffWheel ? 300 : 150)
   }
   const interrupt = (nativeSnap = false) => {
     if (externallyPaused()) return
@@ -279,12 +279,17 @@ export function installAutoMove(
       return
     }
     verticalWheelUntil = 0
-    if (event && !externallyPaused() && (handoffWheel || performance.now() - lightboxClosedAt < 650)) {
+    if (event && !externallyPaused() && (handoffWheel || firstWheelAfterClose)) {
       // Preserve the unsnapped morph position throughout this gesture. Toggling
       // mandatory snap between wheel and scroll pulls WebKit back to the old slide.
       if (!handoffWheel) {
         viewport.style.scrollSnapType = "none"
         viewport.scrollTo({ left: viewport.scrollLeft, behavior: "instant" })
+      }
+      firstWheelAfterClose = false
+      if (handoffWheel && !stopOnInteraction && (phase === "held" || phase === "settling")) {
+        schedule()
+        return
       }
       handoffWheel = true
     }
@@ -427,7 +432,7 @@ export function installAutoMove(
   const mutation = new MutationObserver(() => {
     const open = viewport.hasAttribute("data-kniff-lightbox-open")
     if (lightboxWasOpen && !open) {
-      lightboxClosedAt = performance.now()
+      firstWheelAfterClose = true
       if (handoffWheel && !manuallyPaused && !reduced.matches) {
         viewport.style.scrollSnapType = "none"
         viewport.style.scrollBehavior = "auto"
