@@ -47,6 +47,17 @@ function createTriggerOverride<P extends object>(
 ): ComponentType<P> {
   const displayName = Component.displayName ?? Component.name ?? "Component"
 
+  // Framer layers can retain the first callback ref across renders. Relay
+  // the mounted node when Ramka supplies a new index-specific trigger ref.
+  const TriggerLayer = forwardRef<unknown, P & {
+    kitTriggerNode: HTMLElement | null
+    kitLayerRef: React.ForwardedRef<unknown>
+  }>((props, ramkaRef) => {
+    const { kitTriggerNode, kitLayerRef, ...layerProps } = props
+    React.useImperativeHandle(ramkaRef, () => kitTriggerNode, [kitTriggerNode])
+    return renderComponent(Component, layerProps as unknown as P, kitLayerRef)
+  })
+
   const Override = forwardRef<unknown, P>((props, forwardedRef) => {
     const viewport = (useContext(CarouselContext) as any)?.viewport ?? null
     const gallery = useContext(RamkaGalleryContext) as any
@@ -125,7 +136,7 @@ function createTriggerOverride<P extends object>(
         triggerState.imageRef(null)
         triggerState.morphRef(null)
       }
-    }, [element, item])
+    }, [element, item, index])
 
     if (!gallery) {
       return renderComponent(Component, props as unknown as P, forwardedRef)
@@ -151,7 +162,7 @@ function createTriggerOverride<P extends object>(
           event.preventDefault()
           event.currentTarget.click()
         }}
-        render={renderComponent(Component, props as unknown as P, mergedRef)}
+        render={React.createElement(TriggerLayer, { ...props, kitTriggerNode: element, kitLayerRef: mergedRef } as React.ComponentProps<typeof TriggerLayer>)}
       >
         {(state: {
           imageRef: (node: HTMLImageElement | null) => void
