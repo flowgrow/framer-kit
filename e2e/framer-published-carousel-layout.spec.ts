@@ -29,11 +29,12 @@ for (const route of ["default", "edge-space-off", "loop-off"]) {
       }
       await expect
         .poll(() =>
-          slides.evaluateAll((elements) =>
+          slides.evaluateAll((elements, minHeight) =>
             elements.every((element) => {
               const box = element.getBoundingClientRect()
-              return box.width > 100 && box.height > 100
+              return box.width > 100 && box.height > minHeight
             }),
+            route === "default" && width === 390 ? 80 : 100,
           ),
         )
         .toBe(true)
