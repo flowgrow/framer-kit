@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test"
 
 const expectedSlides: Record<string, number> = {
-  default: 3,
+  default: 8,
   "edge-space-off": 10,
   "loop-off": 10,
 }

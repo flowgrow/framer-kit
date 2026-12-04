@@ -8,8 +8,8 @@ for (const by of [1, 2, 3, 0]) {
     await expect(tracks).toHaveCount(3)
     for (let t = 0; t < 3; t++) {
       const track = tracks.nth(t)
-      await expect(track).toHaveAttribute("data-kniff-slide-by", by ? String(by) : "auto")
       await track.scrollIntoViewIfNeeded()
+      await expect(track).toHaveAttribute("data-kniff-slide-by", by ? String(by) : "auto")
       const boundary = track.locator("xpath=ancestor::*[@data-kniff-boundary][1]")
       const dots = boundary.locator("[data-kniff-dot-index]")
       await expect.poll(() => dots.count()).toBeGreaterThan(0)
@@ -127,7 +127,7 @@ for (const by of [1, 2, 3, 0]) {
 }
 
 test("fixed groups loop through four stops without shifting group membership", async ({ page }) => {
-  await page.goto("/carousel/group-loop-test")
+  await page.goto("/carousel/group-loop-test", { waitUntil: "domcontentloaded" })
   const track = page.locator("[data-kniff-viewport]:visible").first()
   await expect(track).toHaveAttribute("data-kniff-loop-ready", "")
   const dots = page.locator("[data-kniff-dot-index]")
@@ -177,7 +177,7 @@ test("trackpad wheel bursts cross loop seams without mid-gesture repositioning",
   isMobile,
 }) => {
   test.skip(isMobile, "Trackpad input is a desktop interaction")
-  await page.goto("/carousel/group-loop-test")
+  await page.goto("/carousel/group-loop-test", { waitUntil: "domcontentloaded" })
   const track = page.locator("[data-kniff-viewport]:visible").first()
   await expect(track).toHaveAttribute("data-kniff-loop-ready", "")
   await track.scrollIntoViewIfNeeded()
