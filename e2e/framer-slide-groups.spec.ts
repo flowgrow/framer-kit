@@ -279,80 +279,84 @@ interface WheelHandoffTrace {
   snap: string[]
 }
 
-for (const timing of ["during", "after"]) {
-  test(`Auto Move keeps the first wheel burst moving forward ${timing} the close morph`, async ({
-    page,
-    isMobile,
-  }) => {
-    test.skip(isMobile, "Desktop trackpad interaction")
-    await page.goto("/carousel/scroll", { waitUntil: "domcontentloaded" })
-    await page.setViewportSize({ width: 1280, height: 900 })
-    const track = page.locator("[data-kniff-auto-move=running]:visible").first()
-    await track.waitFor()
-    const viewport = page.locator("[data-kniff-viewport]:visible").first()
-    // Activate the existing trigger without waiting for the moving slide to become stationary.
-    await viewport
-      .locator("[data-kniff-loop-original] [data-kniff-lightbox-trigger]:visible")
-      .first()
-      .evaluate((el) => (el as HTMLElement).click())
-    await expect(page.getByRole("dialog")).toBeVisible()
-    await expect(viewport).toHaveAttribute("data-kniff-lightbox-open", "")
-    await page.waitForTimeout(700)
-    const box = (await viewport.boundingBox())!
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-    await viewport.evaluate((el) => {
-      const trace: WheelHandoffTrace = { wheels: 0, duringMorph: 0, positions: [], snap: [] }
-      Object.assign(window, { handoffTrace: trace })
-      document.addEventListener(
-        "wheel",
-        () => {
-          trace.wheels++
-          if (document.documentElement.dataset.ramkaViewTransition === "closing")
-            trace.duringMorph++
-        },
-        { passive: true, capture: true },
+for (const route of ["/kit-integration-test", "/carousel/scroll"]) {
+  const autoMove = route === "/carousel/scroll"
+  for (const timing of ["during", "after"]) {
+    test(`${route} keeps the first wheel burst moving forward ${timing} the close morph`, async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(isMobile, "Desktop trackpad interaction")
+      await page.goto(route, { waitUntil: "domcontentloaded" })
+      await page.setViewportSize({ width: 1280, height: 900 })
+      const track = page.locator(autoMove ? "[data-kniff-auto-move=running]:visible" : "[data-kniff-loop-ready]:visible").first()
+      await track.waitFor()
+      const viewport = page.locator("[data-kniff-viewport]:visible").first()
+      // Activate the existing trigger without waiting for the moving slide to become stationary.
+      await viewport
+        .locator("[data-kniff-loop-original] [data-kniff-lightbox-trigger]:visible")
+        .first()
+        .evaluate((el) => (el as HTMLElement).click())
+      await expect(page.getByRole("dialog")).toBeVisible()
+      await expect(viewport).toHaveAttribute("data-kniff-lightbox-open", "")
+      await page.waitForTimeout(700)
+      const box = (await viewport.boundingBox())!
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await viewport.evaluate((el) => {
+        const trace: WheelHandoffTrace = { wheels: 0, duringMorph: 0, positions: [], snap: [] }
+        Object.assign(window, { handoffTrace: trace })
+        document.addEventListener(
+          "wheel",
+          () => {
+            trace.wheels++
+            if (document.documentElement.dataset.ramkaViewTransition === "closing")
+              trace.duringMorph++
+          },
+          { passive: true, capture: true },
+        )
+        el.addEventListener(
+          "scroll",
+          () => {
+            if (!trace.wheels) return
+            trace.positions.push(el.scrollLeft)
+            trace.snap.push(getComputedStyle(el).scrollSnapType)
+          },
+          { passive: true },
+        )
+      })
+      await page.keyboard.press("Escape")
+      if (timing === "during")
+        await page.waitForSelector('html[data-ramka-view-transition="closing"]', {
+          state: "attached",
+        })
+      else await page.waitForFunction(() => !document.querySelector("[data-kniff-lightbox-open]"))
+      // Send at trackpad cadence even when WebKit delays acknowledging an event.
+      let releasedAt = timing === "after" ? Date.now() : Infinity
+      const release = page
+        .waitForFunction(() => !document.querySelector("[data-kniff-lightbox-open]"))
+        .then(() => {
+          if (timing === "during") releasedAt = Date.now()
+        })
+      const deliveries = []
+      const deadline = Date.now() + 5000
+      while (Date.now() < Math.min(deadline, releasedAt + 500)) {
+        deliveries.push(page.mouse.wheel(27, 0))
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+      await Promise.all([...deliveries, release])
+      await page.evaluate(() => new Promise(requestAnimationFrame))
+      const trace = await page.evaluate(
+        () => (window as Window & { handoffTrace?: WheelHandoffTrace }).handoffTrace!,
       )
-      el.addEventListener(
-        "scroll",
-        () => {
-          if (!trace.wheels) return
-          trace.positions.push(el.scrollLeft)
-          trace.snap.push(getComputedStyle(el).scrollSnapType)
-        },
-        { passive: true },
-      )
+      if (timing === "during") expect(trace.duringMorph).toBeGreaterThan(0)
+      expect(trace.wheels).toBeGreaterThan(0)
+      expect(trace.positions.length).toBeGreaterThan(2)
+      expect(trace.positions.at(-1)! - trace.positions[0]!).toBeGreaterThan(50)
+      const backwards = trace.positions.slice(1).map((x, i) => trace.positions[i]! - x)
+      expect(Math.max(...backwards)).toBeLessThanOrEqual(1)
+      expect([...new Set(trace.snap)]).toEqual(["none"])
+      if (autoMove) await expect(viewport).toHaveAttribute("data-kniff-auto-move", "running")
+      else await expect(viewport).toHaveCSS("scroll-snap-type", "x mandatory")
     })
-    await page.keyboard.press("Escape")
-    if (timing === "during")
-      await page.waitForSelector('html[data-ramka-view-transition="closing"]', {
-        state: "attached",
-      })
-    else await page.waitForFunction(() => !document.querySelector("[data-kniff-lightbox-open]"))
-    // Send at trackpad cadence even when WebKit delays acknowledging an event.
-    let releasedAt = timing === "after" ? Date.now() : Infinity
-    const release = page
-      .waitForFunction(() => !document.querySelector("[data-kniff-lightbox-open]"))
-      .then(() => {
-        if (timing === "during") releasedAt = Date.now()
-      })
-    const deliveries = []
-    const deadline = Date.now() + 5000
-    while (Date.now() < Math.min(deadline, releasedAt + 500)) {
-      deliveries.push(page.mouse.wheel(27, 0))
-      await new Promise((resolve) => setTimeout(resolve, 20))
-    }
-    await Promise.all([...deliveries, release])
-    await page.evaluate(() => new Promise(requestAnimationFrame))
-    const trace = await page.evaluate(
-      () => (window as Window & { handoffTrace?: WheelHandoffTrace }).handoffTrace!,
-    )
-    if (timing === "during") expect(trace.duringMorph).toBeGreaterThan(0)
-    expect(trace.wheels).toBeGreaterThan(0)
-    expect(trace.positions.length).toBeGreaterThan(2)
-    expect(trace.positions.at(-1)! - trace.positions[0]!).toBeGreaterThan(50)
-    const backwards = trace.positions.slice(1).map((x, i) => trace.positions[i]! - x)
-    expect(Math.max(...backwards)).toBeLessThanOrEqual(1)
-    expect([...new Set(trace.snap)]).toEqual(["none"])
-    await expect(viewport).toHaveAttribute("data-kniff-auto-move", "running")
-  })
+  }
 }

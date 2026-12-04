@@ -4,8 +4,65 @@ import { slideBoxes, snapPosition } from "../carousel/snapGeometry.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { cancelOverflowMove } from "../carousel/snapNavigation.ts"
 
+const pendingHandoffs = new WeakMap<HTMLElement, () => void>()
+
+// Native snap carousels have no Auto Move controller to manage the first
+// gesture after dismissal. Keep snapping suspended through input and momentum.
+function nativeWheelHandoff(viewport: HTMLElement, restore: () => void) {
+  const doc = viewport.ownerDocument
+  const win = doc.defaultView!
+  let released = false
+  let scrolling = false
+  let timer = 0
+  const finish = () => {
+    win.clearTimeout(timer)
+    doc.removeEventListener("wheel", closingWheel, true)
+    viewport.removeEventListener("wheel", wheel, true)
+    viewport.removeEventListener("scroll", scroll)
+    pendingHandoffs.delete(viewport)
+    restore()
+  }
+  const quiet = () => {
+    win.clearTimeout(timer)
+    timer = win.setTimeout(finish, 300)
+  }
+  const horizontal = (event: WheelEvent) =>
+    !event.ctrlKey && (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY))
+  const closingWheel = (event: WheelEvent) => {
+    if (!horizontal(event) || doc.documentElement.dataset.ramkaViewTransition !== "closing") return
+    const box = viewport.getBoundingClientRect()
+    if (event.clientX < box.left || event.clientX > box.right ||
+        event.clientY < box.top || event.clientY > box.bottom) return
+    if (event.cancelable) event.preventDefault()
+    scrolling = true
+  }
+  const wheel = (event: WheelEvent) => {
+    if (!released || !horizontal(event)) return
+    scrolling = true
+    viewport.style.scrollSnapType = "none"
+    viewport.style.scrollBehavior = "auto"
+    quiet()
+  }
+  const scroll = () => { if (released && scrolling) quiet() }
+  doc.addEventListener("wheel", closingWheel, { passive: false, capture: true })
+  pendingHandoffs.set(viewport, finish)
+  return () => {
+    released = true
+    doc.removeEventListener("wheel", closingWheel, true)
+    viewport.addEventListener("wheel", wheel, { passive: false, capture: true })
+    viewport.addEventListener("scroll", scroll, { passive: true })
+    if (scrolling) quiet()
+    else {
+      restore()
+      // The first wheel event can arrive well after WebKit releases its snapshot.
+      timer = win.setTimeout(finish, 2000)
+    }
+  }
+}
+
 /** Stop both automatic motion and native/smooth scrolling before morph capture. */
 export function freezeSnapViewport(viewport: HTMLElement): () => void {
+  pendingHandoffs.get(viewport)?.()
   const snap = viewport.style.scrollSnapType
   const behavior = viewport.style.scrollBehavior
   const attributes = ["data-kniff-lightbox-open", "data-kniff-auto-move-paused"]
@@ -16,9 +73,13 @@ export function freezeSnapViewport(viewport: HTMLElement): () => void {
   viewport.style.scrollSnapType = "none"
   viewport.style.scrollBehavior = "auto"
   viewport.scrollTo({ left: position, behavior: "instant" })
-  return () => {
+  const restore = () => {
     viewport.style.scrollSnapType = snap
     viewport.style.scrollBehavior = behavior
+  }
+  const release = viewport.hasAttribute("data-kniff-auto-move") ? restore : nativeWheelHandoff(viewport, restore)
+  return () => {
+    release()
     previous.forEach(({ name, value }) =>
       value === null ? viewport.removeAttribute(name) : viewport.setAttribute(name, value),
     )
