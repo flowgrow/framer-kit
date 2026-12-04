@@ -224,7 +224,7 @@ test("trackpad wheel bursts cross loop seams without mid-gesture repositioning",
 test("initialized carousel stays visible and retains its images", async ({ page }) => {
   await page.goto("/carousel/default")
   const track = page.locator("[data-kniff-viewport]:visible").first()
-  await expect(track).toHaveAttribute("data-kniff-loop-ready", "")
+  await expect(track).toHaveAttribute("data-kniff-slide-by", "auto")
   // Framer may replace responsive SSR variants; our initialized tree must remain stable.
   expect(
     await track.evaluate(async (el) => {

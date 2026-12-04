@@ -50,53 +50,32 @@ for (const route of ["default", "edge-space-off", "loop-off"]) {
           }),
         )
         .toBeLessThan(2)
+      await expect(viewport).toHaveAttribute("data-kniff-slide-by", /.+/)
+      const expectedSnap = (index: number) => viewport.evaluate((el, index) => {
+        const original = el.querySelector("[data-kniff-loop-original]")!
+        const grouped = el.getAttribute("data-kniff-slide-by") !== "1"
+        const selector = grouped ? "[data-kniff-group]" : '[data-framer-name^="Photo"]'
+        const target = original.querySelectorAll<HTMLElement>(selector)[index]!
+        const css = getComputedStyle(el)
+        const left = parseFloat(css.scrollPaddingLeft) || 0
+        const right = parseFloat(css.scrollPaddingRight) || 0
+        const align = css.getPropertyValue("--kniff-initial-align").trim()
+        const factor = align === "start" ? 0 : align === "end" ? 1 : 0.5
+        const rect = target.getBoundingClientRect()
+        const span = rect.width + (parseFloat(getComputedStyle(target).scrollMarginRight) || 0)
+        const snap = el.scrollLeft + rect.left - el.getBoundingClientRect().left - left -
+          (el.clientWidth - left - right - span) * factor
+        return Math.max(0, Math.min(el.scrollWidth - el.clientWidth, snap))
+      }, index)
       if (route === "default") {
-        // Loop initialization must select the first original, not the preceding copy's last slide.
-        await expect
-          .poll(() =>
-            viewport.evaluate((element) => {
-              const css = getComputedStyle(element),
-                box = element.getBoundingClientRect()
-              const first = element
-                .querySelector('[data-kniff-loop-original] [data-framer-name^="Photo"]')!
-                .getBoundingClientRect()
-              const left = parseFloat(css.scrollPaddingLeft) || 0
-              const right = parseFloat(css.scrollPaddingRight) || 0
-              const align = css.getPropertyValue("--kniff-initial-align").trim()
-              const factor = align === "start" ? 0 : align === "end" ? 1 : 0.5
-              return Math.abs(
-                first.left +
-                  first.width * factor -
-                  (box.left + left + (element.clientWidth - left - right) * factor),
-              )
-            }),
-          )
-          .toBeLessThan(3)
+        await expect.poll(async () => Math.abs(await expectedSnap(0) -
+          await viewport.evaluate(el => el.scrollLeft))).toBeLessThan(3)
       }
-      const before = await viewport.evaluate((element) => element.scrollLeft)
+      const before = await viewport.evaluate(el => el.scrollLeft)
       await page.getByRole("button", { name: "Next slide", exact: true }).click()
-      await expect.poll(() => viewport.evaluate((element) => element.scrollLeft)).not.toBe(before)
-      // The next photo must settle at the configured snap alignment.
-      await expect
-        .poll(() =>
-          viewport.evaluate((element) => {
-            const style = getComputedStyle(element)
-            const box = element.getBoundingClientRect()
-            const second = element
-              .querySelectorAll('[data-kniff-loop-original] [data-framer-name^="Photo"]')[1]!
-              .getBoundingClientRect()
-            const left = parseFloat(style.scrollPaddingLeft) || 0
-            const right = parseFloat(style.scrollPaddingRight) || 0
-            const align = style.getPropertyValue("--kniff-initial-align").trim()
-            const factor = align === "start" ? 0 : align === "end" ? 1 : 0.5
-            return Math.abs(
-              second.left +
-                second.width * factor -
-                (box.left + left + (element.clientWidth - left - right) * factor),
-            )
-          }),
-        )
-        .toBeLessThan(3)
+      await expect.poll(() => viewport.evaluate(el => el.scrollLeft)).not.toBe(before)
+      await expect.poll(async () => Math.abs(await expectedSnap(1) -
+        await viewport.evaluate(el => el.scrollLeft))).toBeLessThan(3)
       expect(errors).toEqual([])
     })
   }
