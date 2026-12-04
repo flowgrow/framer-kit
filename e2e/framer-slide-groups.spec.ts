@@ -324,12 +324,13 @@ for (const route of ["/kit-integration-test", "/carousel/scroll"]) {
           { passive: true },
         )
       })
-      await page.keyboard.press("Escape")
-      if (timing === "during")
-        await page.waitForSelector('html[data-ramka-view-transition="closing"]', {
-          state: "attached",
-        })
-      else await page.waitForFunction(() => !document.querySelector("[data-kniff-lightbox-open]"))
+      // Queue wheel input alongside Escape. Waiting for a browser round trip
+      // after the closing attribute appears can miss the morph on a fast run.
+      const close = page.keyboard.press("Escape")
+      if (timing === "after") {
+        await close
+        await page.waitForFunction(() => !document.querySelector("[data-kniff-lightbox-open]"))
+      }
       // Send at trackpad cadence even when WebKit delays acknowledging an event.
       let releasedAt = timing === "after" ? Date.now() : Infinity
       const release = page
@@ -343,7 +344,7 @@ for (const route of ["/kit-integration-test", "/carousel/scroll"]) {
         deliveries.push(page.mouse.wheel(27, 0))
         await new Promise((resolve) => setTimeout(resolve, 20))
       }
-      await Promise.all([...deliveries, release])
+      await Promise.all([...deliveries, release, close])
       await page.evaluate(() => new Promise(requestAnimationFrame))
       const trace = await page.evaluate(
         () => (window as Window & { handoffTrace?: WheelHandoffTrace }).handoffTrace!,
