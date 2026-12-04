@@ -1,4 +1,60 @@
 // GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/carousel/touchIntent.tsx — follow AGENTS.md and verify both copies before publishing.
+// A trackpad can end a vertical swipe with a few mostly sideways deltas.
+export function createWheelIntent() {
+  let lastTime = -Infinity
+  let axis: "horizontal" | "vertical" | undefined
+  let x = 0
+  let y = 0
+  let previous: WheelEvent | undefined
+  return (event: WheelEvent): "vertical" | "horizontal" | undefined => {
+    if (event.ctrlKey) return undefined
+    if (event.shiftKey) return event.deltaX || event.deltaY ? "horizontal" : undefined
+    if (event === previous) return axis
+    previous = event
+    if (event.timeStamp - lastTime > 200) {
+      axis = undefined
+      x = y = 0
+    }
+    lastTime = event.timeStamp
+    if (!axis) {
+      const unit = event.deltaMode === 0 ? 1 : 16
+      x += event.deltaX * unit
+      y += event.deltaY * unit
+      if (Math.max(Math.abs(x), Math.abs(y)) >= 6) {
+        if (Math.abs(x) > Math.abs(y) * 1.15) axis = "horizontal"
+        else if (Math.abs(y) >= Math.abs(x)) axis = "vertical"
+      }
+    }
+    return axis
+  }
+}
+
+// WebKit can latch a mixed-axis wheel to the overflow-x carousel even when
+// almost all its movement is vertical. Route that delta to the page scroller.
+export function scrollVerticalWheel(viewport: HTMLElement, event: WheelEvent) {
+  if (!event.cancelable || event.defaultPrevented || event.ctrlKey || !event.deltaX) return
+  const doc = viewport.ownerDocument
+  const root = doc.scrollingElement
+  if (!(root instanceof HTMLElement)) return
+  let scroller = root
+  for (let el = event.target instanceof Element ? event.target.parentElement : viewport.parentElement;
+    el && el !== root; el = el.parentElement) {
+    if (el === viewport || el.scrollHeight <= el.clientHeight) continue
+    const css = getComputedStyle(el)
+    if (!/^(auto|scroll|overlay)$/.test(css.overflowY)) continue
+    if ((event.deltaY < 0 && el.scrollTop > 0) ||
+        (event.deltaY > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 1) ||
+        css.overscrollBehaviorY !== "auto") {
+      scroller = el
+      break
+    }
+  }
+  event.preventDefault()
+  const unit = event.deltaMode === 1 ? parseFloat(getComputedStyle(scroller).lineHeight) || 16 :
+    event.deltaMode === 2 ? scroller.clientHeight : 1
+  scroller.scrollBy({ top: event.deltaY * unit, behavior: "instant" })
+}
+
 interface TouchIntentOptions {
   start: () => void
   end: () => void

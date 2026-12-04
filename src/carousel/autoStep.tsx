@@ -4,6 +4,9 @@ import { atTerminalSlide, dotSlides, isOriginalSlide, snapPosition, overflowSnap
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { cancelOverflowMove, getPendingOverflowDestination, moveOverflowViewport, scrollToSlide, scrollToSnapPosition } from "./snapNavigation.ts"
 
+// @ts-ignore Framer cannot resolve local code-file imports.
+import { scrollVerticalWheel, createWheelIntent } from "./touchIntent.tsx"
+
 export interface AutoStepOptions {
   delay: number
   direction: "left" | "right"
@@ -25,6 +28,7 @@ export function installAutoStep(
     manuallyPaused = false,
     disposed = false,
     holding = false
+  const wheelIntent = createWheelIntent()
   const duration = Math.max(0.1, delay) * 1000
   let remaining = duration
   let deadline = 0
@@ -168,7 +172,14 @@ export function installAutoStep(
       clear()
       remaining = duration
     }
-    if (event instanceof WheelEvent && (Math.abs(event.deltaX) > Math.abs(event.deltaY) || event.shiftKey)) manual()
+    if (event instanceof WheelEvent) {
+      const axis = wheelIntent(event)
+      if (axis !== "horizontal") {
+        if (axis === "vertical") scrollVerticalWheel(viewport, event)
+        return
+      }
+      manual()
+    }
     if (event instanceof KeyboardEvent && ["ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", " "].includes(event.key)) manual()
     if (!disposed) schedule()
   }

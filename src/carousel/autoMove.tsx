@@ -1,6 +1,6 @@
 // GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/carousel/autoMove.tsx — follow AGENTS.md and verify both copies before publishing.
 // @ts-ignore Framer cannot resolve local code-file imports.
-import { installTouchIntent } from "./touchIntent.tsx"
+import { scrollVerticalWheel, createWheelIntent, installTouchIntent } from "./touchIntent.tsx"
 
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { isBoxlessSlideWrapper, overflowSnapPoints, slideRect } from "./snapGeometry.ts"
@@ -42,6 +42,7 @@ export function installAutoMove(
   let disposed = false,
     verticalWheelUntil = 0
   const hasTouch = win.navigator.maxTouchPoints > 0
+  const wheelIntent = createWheelIntent()
   let writtenPosition = viewport.scrollLeft
   let awaitingScroll = false
   let nativeHandoff = false
@@ -270,12 +271,10 @@ export function installAutoMove(
     }
   }
   const wheel = (event?: WheelEvent) => {
-    if (
-      event &&
-      !event.shiftKey &&
-      (Math.abs(event.deltaX) < 0.5 || Math.abs(event.deltaY) > Math.abs(event.deltaX))
-    ) {
-      verticalWheelUntil = performance.now() + 180
+    const axis = event && wheelIntent(event)
+    if (event && axis !== "horizontal") {
+      if (axis === "vertical") scrollVerticalWheel(viewport, event)
+      verticalWheelUntil = performance.now() + 200
       return
     }
     verticalWheelUntil = 0
@@ -301,7 +300,7 @@ export function installAutoMove(
   }
   const closingWheel = (event: WheelEvent) => {
     if (!lightboxWasOpen || !doc.documentElement.matches('[data-ramka-view-transition="closing"]') ||
-        event.ctrlKey || (!event.shiftKey && Math.abs(event.deltaX) <= Math.abs(event.deltaY))) return
+        wheelIntent(event) !== "horizontal") return
     const box = viewport.getBoundingClientRect()
     if (event.clientX < box.left || event.clientX > box.right ||
         event.clientY < box.top || event.clientY > box.bottom) return
@@ -458,7 +457,7 @@ export function installAutoMove(
     attributeFilter: ["data-kniff-auto-move-paused", "data-kniff-lightbox-open"],
   })
   if (lightboxWasOpen) doc.addEventListener("wheel", closingWheel, { passive: false, capture: true })
-  viewport.addEventListener("wheel", wheel, { passive: true })
+  viewport.addEventListener("wheel", wheel, { passive: false })
   viewport.addEventListener("keydown", key)
   viewport.addEventListener("scroll", scroll, { passive: true })
   viewport.addEventListener("kniff-scroll-navigation", navigation)

@@ -361,3 +361,29 @@ for (const route of ["/kit-integration-test", "/carousel/scroll"]) {
     })
   }
 }
+
+for (const mode of ["scroll", "per-slide"]) {
+  test(`${mode} ignores sideways noise in a vertical wheel gesture`, async ({ page, isMobile }) => {
+    test.skip(isMobile, "Desktop trackpad interaction")
+    await page.goto(`/carousel/${mode}-pause-on-interaction`, { waitUntil: "domcontentloaded" })
+    const track = page.locator("[data-kniff-auto-move]:visible").first()
+    await track.scrollIntoViewIfNeeded()
+    await expect(track).toHaveAttribute("data-kniff-auto-move", /running|waiting/)
+    const box = (await track.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    const pageY = await page.evaluate(() => scrollY)
+    await page.mouse.wheel(1, pageY >= 48 ? -48 : 48)
+    await expect.poll(() => page.evaluate(() => scrollY)).not.toBe(pageY)
+    // Replay the small sideways tail on the same target, independent of
+    // whether vertical scrolling has moved it out from under the pointer.
+    await track.evaluate(el => {
+      for (const [x, y] of [[1, 24], [1, 0], [3, 1]]) {
+        el.dispatchEvent(new WheelEvent("wheel", { deltaX: x, deltaY: y, bubbles: true }))
+      }
+    })
+    await expect(track).toHaveAttribute("data-kniff-auto-move", /running|waiting/)
+    await page.waitForTimeout(300)
+    await track.evaluate(el => el.dispatchEvent(new WheelEvent("wheel", { deltaX: 24, bubbles: true })))
+    await expect(track).toHaveAttribute("data-kniff-auto-move", "held")
+  })
+}
