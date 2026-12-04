@@ -45,6 +45,9 @@ export function installAutoMove(
   let writtenPosition = viewport.scrollLeft
   let awaitingScroll = false
   let nativeHandoff = false
+  let lightboxWasOpen = viewport.hasAttribute("data-kniff-lightbox-open")
+  let lightboxClosedAt = -Infinity
+  let handoffWheel = false
   let inView = false,
     suspended = true,
     resumeMoving = true
@@ -155,12 +158,14 @@ export function installAutoMove(
     writtenPosition = position
     awaitingScroll = false
     nativeHandoff = false
+    handoffWheel = false
     viewport.style.scrollSnapType = "none"
     viewport.style.scrollBehavior = "auto"
     state("running")
     frame = win.requestAnimationFrame(tick)
   }
   const wait = () => {
+    handoffWheel = false
     stop()
     awaitingScroll = false
     restore()
@@ -214,7 +219,7 @@ export function installAutoMove(
     )
       return
     win.clearTimeout(timer)
-    timer = win.setTimeout(settled, 150)
+    timer = win.setTimeout(settled, handoffWheel ? 200 : 150)
   }
   const interrupt = (nativeSnap = false) => {
     if (externallyPaused()) return
@@ -254,7 +259,7 @@ export function installAutoMove(
     }
     if ((awaitingScroll || (!hasTouch && phase === "running")) && userScrolled) {
       awaitingScroll = false
-      interrupt(true)
+      if (!handoffWheel) interrupt(true)
     }
     // Our own instant loop normalization emits an asynchronous scroll event.
     // It must not reset the resume timer after we have already settled.
@@ -274,11 +279,31 @@ export function installAutoMove(
       return
     }
     verticalWheelUntil = 0
+    if (event && !externallyPaused() && (handoffWheel || performance.now() - lightboxClosedAt < 650)) {
+      // Preserve the unsnapped morph position throughout this gesture. Toggling
+      // mandatory snap between wheel and scroll pulls WebKit back to the old slide.
+      if (!handoffWheel) {
+        viewport.style.scrollSnapType = "none"
+        viewport.scrollTo({ left: viewport.scrollLeft, behavior: "instant" })
+      }
+      handoffWheel = true
+    }
     if (stopOnInteraction) { pause("held"); return }
     gesture.reset()
     awaitingScroll = true
     interrupt()
     schedule()
+  }
+  const closingWheel = (event: WheelEvent) => {
+    if (!lightboxWasOpen || !doc.documentElement.matches('[data-ramka-view-transition="closing"]') ||
+        event.ctrlKey || (!event.shiftKey && Math.abs(event.deltaX) <= Math.abs(event.deltaY))) return
+    const box = viewport.getBoundingClientRect()
+    if (event.clientX < box.left || event.clientX > box.right ||
+        event.clientY < box.top || event.clientY > box.bottom) return
+    // The transition overlay can receive the first wheel event. Do not restart
+    // automatic movement underneath a gesture already in progress.
+    handoffWheel = true
+    resumeMoving = false
   }
   const key = (e: KeyboardEvent) => {
     if (["ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", " "].includes(e.key))
@@ -400,6 +425,15 @@ export function installAutoMove(
   })
   resize.observe(viewport)
   const mutation = new MutationObserver(() => {
+    const open = viewport.hasAttribute("data-kniff-lightbox-open")
+    if (lightboxWasOpen && !open) {
+      lightboxClosedAt = performance.now()
+      if (handoffWheel && !manuallyPaused && !reduced.matches) {
+        viewport.style.scrollSnapType = "none"
+        viewport.style.scrollBehavior = "auto"
+      }
+    }
+    lightboxWasOpen = open
     visibility()
     measure()
     resize.disconnect()
@@ -410,8 +444,9 @@ export function installAutoMove(
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ["data-kniff-auto-move-paused"],
+    attributeFilter: ["data-kniff-auto-move-paused", "data-kniff-lightbox-open"],
   })
+  doc.addEventListener("wheel", closingWheel, { passive: true, capture: true })
   viewport.addEventListener("wheel", wheel, { passive: true })
   viewport.addEventListener("keydown", key)
   viewport.addEventListener("scroll", scroll, { passive: true })
@@ -431,6 +466,7 @@ export function installAutoMove(
     mutation.disconnect()
     restore()
     delete viewport.dataset.kniffAutoMove
+    doc.removeEventListener("wheel", closingWheel, true)
     viewport.removeEventListener("wheel", wheel)
     viewport.removeEventListener("keydown", key)
     viewport.removeEventListener("scroll", scroll)

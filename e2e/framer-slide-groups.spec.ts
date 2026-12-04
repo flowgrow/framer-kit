@@ -271,3 +271,49 @@ test("integration thumbnails open their own lightbox images", async ({ page }) =
     await expect(page.getByRole("dialog")).toBeHidden()
   }
 })
+
+for (const timing of ["during", "after"]) {
+test(`Auto Move keeps the first wheel burst moving forward ${timing} the close morph`, async ({ page, isMobile }) => {
+  test.skip(isMobile, "Desktop trackpad interaction")
+  await page.goto("/carousel/scroll", { waitUntil: "domcontentloaded" })
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const track = page.locator("[data-kniff-auto-move=running]:visible").first()
+  await track.waitFor()
+  const viewport = page.locator("[data-kniff-viewport]:visible").first()
+  // Activate the existing trigger without waiting for the moving slide to become stationary.
+  await viewport.locator("[data-kniff-loop-original] [data-kniff-lightbox-trigger]:visible")
+    .first().evaluate(el => (el as HTMLElement).click())
+  await expect(page.getByRole("dialog")).toBeVisible()
+  await expect(viewport).toHaveAttribute("data-kniff-lightbox-open", "")
+  await page.waitForTimeout(700)
+  const box = (await viewport.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await viewport.evaluate(el => {
+    const trace = { wheels: 0, positions: [] as number[], snap: [] as string[] }
+    Object.assign(window, { handoffTrace: trace })
+    document.addEventListener("wheel", () => { trace.wheels++ }, { passive: true, capture: true })
+    el.addEventListener("scroll", () => {
+      if (!trace.wheels) return
+      trace.positions.push(el.scrollLeft)
+      trace.snap.push(getComputedStyle(el).scrollSnapType)
+    }, { passive: true })
+  })
+  await page.keyboard.press("Escape")
+  if (timing === "during") await page.waitForSelector('html[data-ramka-view-transition="closing"]', {state:"attached"})
+  else await page.waitForFunction(() => !document.querySelector("[data-kniff-lightbox-open]"))
+  for (let i = 0; i < 24; i++) {
+    await page.mouse.wheel(27, 0)
+    await page.waitForTimeout(20)
+  }
+  const trace = await page.evaluate(() => (window as any).handoffTrace as {
+    wheels: number, positions: number[], snap: string[]
+  })
+  expect(trace.wheels).toBeGreaterThan(0)
+  expect(trace.positions.length).toBeGreaterThan(2)
+  expect(trace.positions.at(-1)! - trace.positions[0]!).toBeGreaterThan(50)
+  const backwards = trace.positions.slice(1).map((x, i) => trace.positions[i]! - x)
+  expect(Math.max(...backwards)).toBeLessThanOrEqual(1)
+  expect([...new Set(trace.snap)]).toEqual(["none"])
+  await expect(viewport).toHaveAttribute("data-kniff-auto-move", "running")
+})
+}
