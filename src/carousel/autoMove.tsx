@@ -307,6 +307,9 @@ export function installAutoMove(
         event.clientY < box.top || event.clientY > box.bottom) return
     // The transition overlay can receive the first wheel event. Do not restart
     // automatic movement underneath a gesture already in progress.
+    // Keep the backdrop at its captured coordinate until the morph releases it.
+    // WebKit can otherwise apply a wheel delta and then restore that coordinate.
+    if (event.cancelable) event.preventDefault()
     handoffWheel = true
     resumeMoving = false
   }
@@ -431,7 +434,10 @@ export function installAutoMove(
   resize.observe(viewport)
   const mutation = new MutationObserver(() => {
     const open = viewport.hasAttribute("data-kniff-lightbox-open")
+    if (open && !lightboxWasOpen)
+      doc.addEventListener("wheel", closingWheel, { passive: false, capture: true })
     if (lightboxWasOpen && !open) {
+      doc.removeEventListener("wheel", closingWheel, true)
       firstWheelAfterClose = true
       if (handoffWheel && !manuallyPaused && !reduced.matches) {
         viewport.style.scrollSnapType = "none"
@@ -451,7 +457,7 @@ export function installAutoMove(
     attributes: true,
     attributeFilter: ["data-kniff-auto-move-paused", "data-kniff-lightbox-open"],
   })
-  doc.addEventListener("wheel", closingWheel, { passive: true, capture: true })
+  if (lightboxWasOpen) doc.addEventListener("wheel", closingWheel, { passive: false, capture: true })
   viewport.addEventListener("wheel", wheel, { passive: true })
   viewport.addEventListener("keydown", key)
   viewport.addEventListener("scroll", scroll, { passive: true })
