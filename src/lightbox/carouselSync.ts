@@ -1,6 +1,6 @@
 // GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/lightbox/carouselSync.ts — follow AGENTS.md and verify both copies before publishing.
 // @ts-ignore Framer cannot resolve local code-file imports.
-import { slideBoxes, snapPosition } from "../carousel/snapGeometry.ts"
+import { overflowSnapPoints, slideBoxes, snapPosition } from "../carousel/snapGeometry.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { cancelOverflowMove } from "../carousel/snapNavigation.ts"
 
@@ -13,6 +13,7 @@ function nativeWheelHandoff(viewport: HTMLElement, restore: () => void) {
   const win = doc.defaultView!
   let released = false
   let scrolling = false
+  let settling = false
   let timer = 0
   const finish = () => {
     win.clearTimeout(timer)
@@ -20,11 +21,26 @@ function nativeWheelHandoff(viewport: HTMLElement, restore: () => void) {
     viewport.removeEventListener("wheel", wheel, true)
     viewport.removeEventListener("scroll", scroll)
     pendingHandoffs.delete(viewport)
-    restore()
+    if (!released || scrolling) restore()
   }
   const quiet = () => {
     win.clearTimeout(timer)
-    timer = win.setTimeout(finish, 300)
+    timer = win.setTimeout(() => {
+      if (!settling) {
+        const left = viewport.scrollLeft
+        const nearest = overflowSnapPoints(viewport).reduce<number | undefined>(
+          (best, x) => best === undefined || Math.abs(x - left) < Math.abs(best - left) ? x : best,
+          undefined,
+        )
+        if (nearest !== undefined && Math.abs(nearest - left) > 1) {
+          settling = true
+          viewport.scrollTo({ left: nearest, behavior: win.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" })
+          quiet()
+          return
+        }
+      }
+      finish()
+    }, 350)
   }
   const horizontal = (event: WheelEvent) =>
     !event.ctrlKey && (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY))
@@ -38,6 +54,8 @@ function nativeWheelHandoff(viewport: HTMLElement, restore: () => void) {
   }
   const wheel = (event: WheelEvent) => {
     if (!released || !horizontal(event)) return
+    if (settling) viewport.scrollTo({ left: viewport.scrollLeft, behavior: "instant" })
+    settling = false
     scrolling = true
     viewport.style.scrollSnapType = "none"
     viewport.style.scrollBehavior = "auto"
