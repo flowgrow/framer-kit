@@ -38,6 +38,24 @@ export function RamkaSettings(props: RamkaSettingsProps) {
     return <RenderedSettings {...props} />
 }
 
+const RAMKA_WRAPPER_CSS =
+    "div[data-framer-name]:has(> style[data-kniff-ramka-wrapper-style]) { display:none !important; }"
+
+function ensureRamkaWrapperStyle() {
+    if (
+        typeof document === "undefined" ||
+        document.querySelector(
+            "style[data-kniff-carousel-base],style[data-kniff-ramka-wrapper-head]"
+        )
+    ) {
+        return
+    }
+    const style = document.createElement("style")
+    style.setAttribute("data-kniff-ramka-wrapper-head", "")
+    style.textContent = RAMKA_WRAPPER_CSS
+    ;(document.head ?? document.documentElement).appendChild(style)
+}
+
 function RenderedSettings(props: RamkaSettingsProps) {
     const settings = {
         ...ramkaSettingsDefaults,
@@ -95,13 +113,26 @@ function RenderedSettings(props: RamkaSettingsProps) {
         showInstructions,
     ])
 
+    useEffect(() => {
+        ensureRamkaWrapperStyle()
+    }, [])
+
+    const hasSharedWrapperStyle =
+        typeof document !== "undefined" &&
+        Boolean(
+            document.querySelector(
+                "style[data-kniff-carousel-base],style[data-kniff-ramka-wrapper-head]"
+            )
+        )
+
     return (
         <>
             <style
                 data-kniff
                 data-kniff-ramka-wrapper-style=""
+                suppressHydrationWarning
                 dangerouslySetInnerHTML={{
-                    __html: "div[data-framer-name]:has(> style[data-kniff-ramka-wrapper-style]) { display:none !important; }",
+                    __html: hasSharedWrapperStyle ? "" : RAMKA_WRAPPER_CSS,
                 }}
             />
             <span hidden data-kniff data-kniff-ramka-settings="" />
@@ -156,4 +187,3 @@ export const ramkaSettingsPropertyControls = {
 } satisfies PropertyControls<RamkaSettingsProps>
 
 addPropertyControls(RamkaSettings, ramkaSettingsPropertyControls)
-

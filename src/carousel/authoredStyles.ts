@@ -4,6 +4,13 @@ import type { CSSProperties } from "react"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { groupSlideRanges, type SlideBy } from "../hooks/useSlideGroups.ts"
 
+const FRAMER_STYLE_SELECTOR =
+  "style[data-framer-css-ssr],style[data-framer-css-ssr-minified],style[data-framer-css]"
+
+let cachedStyleNodes: HTMLStyleElement[] = []
+let cachedStyleLengths: number[] = []
+let cachedStyleText = ""
+
 // Framer's private collector is populated during SSR only. Never measure layout.
 export function readAuthoredCSS(): string {
   if (typeof document === "undefined") {
@@ -11,22 +18,37 @@ export function readAuthoredCSS(): string {
       .cssCollector
     return collector ? [...collector.getStyles()].join("\n") : ""
   }
-  return [
-    ...document.querySelectorAll<HTMLStyleElement>(
-      "style[data-framer-css-ssr],style[data-framer-css-ssr-minified],style[data-framer-css]",
-    ),
-  ]
-    .map((style) => {
-      try {
-        return (
-          style.textContent ||
-          [...(style.sheet?.cssRules ?? [])].map((rule) => rule.cssText).join("\n")
-        )
-      } catch {
-        return ""
+  const styles = Array.from(document.querySelectorAll<HTMLStyleElement>(FRAMER_STYLE_SELECTOR))
+  if (styles.length === cachedStyleNodes.length && styles.length > 0) {
+    let same = true
+    for (let i = 0; i < styles.length; i++) {
+      const style = styles[i]!
+      if (style !== cachedStyleNodes[i] || (style.textContent?.length ?? 0) !== cachedStyleLengths[i]) {
+        same = false
+        break
       }
-    })
-    .join("\n")
+    }
+    if (same) return cachedStyleText
+  }
+  const lengths: number[] = []
+  const parts: string[] = []
+  for (let i = 0; i < styles.length; i++) {
+    const style = styles[i]!
+    try {
+      const text =
+        style.textContent ||
+        [...(style.sheet?.cssRules ?? [])].map((rule) => rule.cssText).join("\n")
+      lengths.push(style.textContent?.length ?? 0)
+      parts.push(text)
+    } catch {
+      lengths.push(0)
+      parts.push("")
+    }
+  }
+  cachedStyleNodes = styles
+  cachedStyleLengths = lengths
+  cachedStyleText = parts.join("\n")
+  return cachedStyleText
 }
 
 // Split only outside strings, comments, brackets and functions. Framer emits flat
@@ -144,12 +166,12 @@ function slideWidthVariables(
   properties: [string, string][],
 ): string {
   let out = ""
-  const stripImportant = (v: string) => v.replace(/\s*!important\s*$/i, "").trim()
+  const strip = (v: string) => v.replace(/\s*!important\s*$/i, "").trim()
   let hasExplicitWidth = false
   let hasAspectRatio = false
   for (const [property, raw] of properties) {
     const important = /\s*!important\s*$/i.test(raw) ? " !important" : ""
-    const value = stripImportant(raw)
+    const value = strip(raw)
     if (property === "aspect-ratio") {
       const cleaned = value.replace(/\bauto\b/g, "").trim()
       if (cleaned && !intrinsicKeyword.test(cleaned)) {
@@ -188,12 +210,12 @@ function firstSlideViewportVariables(
   properties: [string, string][],
 ): string {
   let out = ""
-  const stripImportant = (v: string) => v.replace(/\s*!important\s*$/i, "").trim()
+  const strip = (v: string) => v.replace(/\s*!important\s*$/i, "").trim()
   let hasExplicitWidth = false
   let hasAspectRatio = false
   for (const [property, raw] of properties) {
     const important = /\s*!important\s*$/i.test(raw) ? " !important" : ""
-    const value = stripImportant(raw)
+    const value = strip(raw)
     if (property === "aspect-ratio") {
       const cleaned = value.replace(/\bauto\b/g, "").trim()
       if (cleaned && !intrinsicKeyword.test(cleaned)) {
@@ -232,32 +254,116 @@ function firstSlideViewportVariables(
   return out
 }
 
-/** Preserve every relevant selector's specificity, order and conditional blocks. */
-export function authoredVariableCSS(
-  source: string,
-  className: string,
-  slideClassName = "",
-  firstSlideClassName = "",
-): string {
-  const classes = new Set(className.split(/\s+/).filter(Boolean))
-  if (!classes.size) return ""
-  const slideClasses = new Set(slideClassName.split(/\s+/).filter(Boolean))
-  const firstSlideClasses = new Set(firstSlideClassName.split(/\s+/).filter(Boolean))
-  const text = source.replace(/\/\*[\s\S]*?\*\//g, "")
-  const root = `:is(${[...classes].map((name) => `.${name}`).join(",")})`
-  const cycles = ":is([data-kniff-loop-original],[data-kniff-loop-copy],[data-kniff-ssr-loop-copy])"
-  const slideSubjects = `${root} > *,${root} > .ssr-variant > *,${root} > ${cycles} > *,${root} > ${cycles} > .ssr-variant > *`
-  let needsWidthFix = false
-  const matchesClasses = (selector: string, target: Set<string>) => {
-    const compound = split(selector, (character) => /\s|[>+~]/.test(character)).slice(-1)[0] ?? ""
-    if (compound.includes("::")) return false
-    // Match the styled element, not a class on one of its ancestors.
-    const subject = compound.split(":")[0] ?? ""
-    return [...subject.matchAll(/\.([\w-]+)/g)].some((match) => target.has(match[1]!))
+interface MediaRange {
+  min: number
+  max: number
+}
+
+interface ParsedSelector {
+  text: string
+  hasPseudoElement: boolean
+  interactive: boolean
+  subjectClasses: string[]
+}
+
+interface ParsedRule {
+  conditions: readonly string[]
+  /** Null when enclosed in a non-media/layer condition (e.g. @supports/@container) or unsupported media. */
+  groupMediaHeader: string | null
+  groupMediaRange: MediaRange | null
+  selectors: readonly ParsedSelector[]
+  properties: [string, string][]
+  values: Record<string, string>
+  hasMinContentWidth: boolean
+}
+
+interface ParsedStylesheet {
+  rules: readonly ParsedRule[]
+  rulesByClass: ReadonlyMap<string, readonly number[]>
+  widthRuleIndices: readonly number[]
+  hasAnyMinContent: boolean
+}
+
+const interactivePseudo = /:(?:hover|active|focus|focus-visible|focus-within)\b/i
+const relevantProperties = new Set([
+  "padding",
+  "padding-left",
+  "padding-right",
+  "padding-top",
+  "padding-bottom",
+  "gap",
+  "column-gap",
+  "width",
+  "max-width",
+  "height",
+  "aspect-ratio",
+  "flex",
+  "flex-grow",
+])
+
+function parseMediaRange(header: string): MediaRange | null {
+  const cond = header.replace(/^@media\s*/i, "").trim()
+  if (!cond) return { min: 0, max: Infinity }
+  if (/\b(?:print|prefers-|hover|pointer|orientation|aspect-ratio)\b/i.test(cond)) return null
+  let min = 0
+  let max = Infinity
+  for (const match of cond.matchAll(/\(\s*(min|max)-width\s*:\s*([\d.]+)px\s*\)/gi)) {
+    const value = Number(match[2])
+    if (match[1]!.toLowerCase() === "min") min = Math.max(min, value)
+    else max = Math.min(max, value)
   }
-  function visit(input: string, widths: boolean): string {
-    let output = "",
-      cursor = 0
+  return { min, max }
+}
+
+function extractSubjectClasses(selector: string): { hasPseudoElement: boolean; subjectClasses: string[] } {
+  const compound = split(selector, (character) => /\s|[>+~]/.test(character)).slice(-1)[0] ?? ""
+  if (compound.includes("::")) return { hasPseudoElement: true, subjectClasses: [] }
+  // Match the styled element, not a class on one of its ancestors.
+  const subject = compound.split(":")[0] ?? ""
+  const subjectClasses: string[] = []
+  let idx = subject.indexOf(".")
+  while (idx >= 0) {
+    let end = idx + 1
+    while (end < subject.length) {
+      const code = subject.charCodeAt(end)
+      if (
+        (code >= 48 && code <= 57) ||
+        (code >= 65 && code <= 90) ||
+        (code >= 97 && code <= 122) ||
+        code === 45 ||
+        code === 95
+      ) {
+        end++
+      } else {
+        break
+      }
+    }
+    if (end > idx + 1) subjectClasses.push(subject.slice(idx + 1, end))
+    idx = subject.indexOf(".", end)
+  }
+  return { hasPseudoElement: false, subjectClasses }
+}
+
+const stylesheetCache = new Map<string, ParsedStylesheet>()
+const MAX_STYLESHEET_CACHE = 4
+
+function parseStylesheet(source: string): ParsedStylesheet {
+  const cached = stylesheetCache.get(source)
+  if (cached) return cached
+
+  const text = source.includes("/*") ? source.replace(/\/\*[\s\S]*?\*\//g, "") : source
+  const rules: ParsedRule[] = []
+  const rulesByClass = new Map<string, number[]>()
+  const widthRuleIndices: number[] = []
+  let hasAnyMinContent = false
+
+  function scan(
+    input: string,
+    conditions: readonly string[],
+    groupMediaHeader: string | null,
+    groupMediaRange: MediaRange | null,
+  ) {
+    let cursor = 0
     while (cursor < input.length) {
       const opening = input.indexOf("{", cursor)
       if (opening < 0) break
@@ -285,85 +391,265 @@ export function authoredVariableCSS(
       if (depth) break
       const body = input.slice(opening + 1, end - 1)
       cursor = end
-      if (/^@(media|supports|container|layer)\b/.test(header)) {
-        const nested = visit(body, widths)
-        if (nested) output += `${header}{${nested}}`
+      if (/^@(media|supports|container|layer)\b/i.test(header)) {
+        const nextConditions = [...conditions, header]
+        let nextMediaHeader = groupMediaHeader
+        let nextMediaRange = groupMediaRange
+        if (groupMediaHeader !== null && groupMediaRange !== null) {
+          if (/^@media\b/i.test(header)) {
+            const range = parseMediaRange(header)
+            if (!range) {
+              nextMediaHeader = null
+              nextMediaRange = null
+            } else {
+              const mergedRange: MediaRange = {
+                min: Math.max(groupMediaRange.min, range.min),
+                max: Math.min(groupMediaRange.max, range.max),
+              }
+              if (mergedRange.min <= mergedRange.max) {
+                nextMediaHeader = groupMediaHeader
+                  ? `${groupMediaHeader} and ${header.replace(/^@media\s*/i, "")}`
+                  : header
+                nextMediaRange = mergedRange
+              } else {
+                nextMediaHeader = null
+                nextMediaRange = null
+              }
+            }
+          } else if (!/^@layer\b/i.test(header)) {
+            nextMediaHeader = null
+            nextMediaRange = null
+          }
+        }
+        scan(body, nextConditions, nextMediaHeader, nextMediaRange)
         continue
       }
       if (header.startsWith("@") || body.includes("{")) continue
+
+      // Fast pre-check: skip rules that have none of the layout/sizing properties we read.
+      const properties: [string, string][] = []
+      const values: Record<string, string> = {}
+      const rawDecls = split(body, (character) => character === ";")
+      for (let i = 0; i < rawDecls.length; i++) {
+        const declaration = rawDecls[i]!
+        const colon = declaration.indexOf(":")
+        if (colon <= 0) continue
+        const prop = declaration.slice(0, colon).trim().toLowerCase()
+        if (!relevantProperties.has(prop)) continue
+        const val = declaration.slice(colon + 1).trim()
+        properties.push([prop, val])
+        values[prop] = val
+      }
+      if (!properties.length) continue
+
       const allSelectors = split(header, (character) => character === ",")
-      const selectors = allSelectors.filter((selector) => matchesClasses(selector, classes))
-      let declarations = ""
-      const properties: [string, string][] = split(body, (character) => character === ";").flatMap(
-        (declaration) => {
-          const colon = declaration.indexOf(":")
-          return colon > 0
-            ? [
-                [
-                  declaration.slice(0, colon).trim().toLowerCase(),
-                  declaration.slice(colon + 1).trim(),
-                ] as [string, string],
-              ]
-            : []
-        },
-      )
-      const values = Object.fromEntries(properties)
-      // Keep the original cascade, including differently named breakpoint/variant
-      // classes. Nest under one zero-specificity slide scope instead of repeating
-      // that long scope for every selector. Each :is() contains ONE selector so
-      // grouped selectors retain their individual specificity.
-      if (widths) {
-        if (values.width) {
-          const width = values.width.replace(/^min-content(?=\s*!important|$)/, "auto")
-          const scoped = allSelectors
-            .filter((selector) => !selector.includes("::"))
-            .map((selector) => `&:is(${selector})`)
-          if (scoped.length) {
-            needsWidthFix ||= width !== values.width
-            output += `${scoped.join(",")}{width:${width};}`
-          }
-        }
-        continue
+      const selectors: ParsedSelector[] = []
+      const ruleClasses = new Set<string>()
+      let hasNonPseudoSelector = false
+      for (let i = 0; i < allSelectors.length; i++) {
+        const selText = allSelectors[i]!
+        const { hasPseudoElement, subjectClasses } = extractSubjectClasses(selText)
+        if (!hasPseudoElement) hasNonPseudoSelector = true
+        for (let j = 0; j < subjectClasses.length; j++) ruleClasses.add(subjectClasses[j]!)
+        selectors.push({
+          text: selText,
+          hasPseudoElement,
+          interactive: interactivePseudo.test(selText),
+          subjectClasses,
+        })
       }
-      if (selectors.length) {
-        for (const [property, value] of properties) {
-          declarations += variables(
-            property,
-            property === "width" && isFillWidth(value, values.flex, values["flex-grow"])
-              ? "100cqw" + (/!important/i.test(value) ? " !important" : "")
-              : value,
-          )
-          declarations += viewportLayoutVariables(property, value)
+
+      const hasMinContentWidth =
+        Boolean(values.width) &&
+        hasNonPseudoSelector &&
+        /^min-content(?=\s*!important|$)/.test(values.width!)
+      if (hasMinContentWidth) hasAnyMinContent = true
+
+      const ruleIndex = rules.length
+      rules.push({
+        conditions,
+        groupMediaHeader,
+        groupMediaRange,
+        selectors,
+        properties,
+        values,
+        hasMinContentWidth,
+      })
+      if (values.width && hasNonPseudoSelector) widthRuleIndices.push(ruleIndex)
+      for (const cls of ruleClasses) {
+        let list = rulesByClass.get(cls)
+        if (!list) {
+          list = []
+          rulesByClass.set(cls, list)
         }
-        if (declarations) output += `${selectors.join(",")}{${declarations}}`
+        list.push(ruleIndex)
       }
-      if (slideClasses.size) {
-        const matchedSlides = allSelectors.filter((selector) =>
-          matchesClasses(selector, slideClasses),
-        )
-        if (matchedSlides.length) {
-          const slideDecls = slideWidthVariables(values, properties)
-          if (slideDecls) output += `${matchedSlides.join(",")}{${slideDecls}}`
+    }
+  }
+
+  scan(text, [], "", { min: 0, max: Infinity })
+
+  const parsed: ParsedStylesheet = {
+    rules,
+    rulesByClass,
+    widthRuleIndices,
+    hasAnyMinContent,
+  }
+  if (stylesheetCache.size >= MAX_STYLESHEET_CACHE) {
+    const oldest = stylesheetCache.keys().next().value
+    if (oldest !== undefined) stylesheetCache.delete(oldest)
+  }
+  stylesheetCache.set(source, parsed)
+  return parsed
+}
+
+function collectRuleIndices(
+  parsed: ParsedStylesheet,
+  classSets: readonly ReadonlySet<string>[],
+): number[] {
+  const matched = new Set<number>()
+  for (let s = 0; s < classSets.length; s++) {
+    for (const cls of classSets[s]!) {
+      const indices = parsed.rulesByClass.get(cls)
+      if (!indices) continue
+      for (let i = 0; i < indices.length; i++) matched.add(indices[i]!)
+    }
+  }
+  return [...matched].sort((a, b) => a - b)
+}
+
+function emitWithConditions(items: readonly { conditions: readonly string[]; css: string }[]): string {
+  if (!items.length) return ""
+  let out = ""
+  let open: string[] = []
+  for (let i = 0; i < items.length; i++) {
+    const { conditions, css } = items[i]!
+    let common = 0
+    while (common < open.length && common < conditions.length && open[common] === conditions[common]) {
+      common++
+    }
+    while (open.length > common) {
+      out += "}"
+      open.pop()
+    }
+    while (open.length < conditions.length) {
+      const next = conditions[open.length]!
+      out += `${next}{`
+      open.push(next)
+    }
+    out += css
+  }
+  while (open.length) {
+    out += "}"
+    open.pop()
+  }
+  return out
+}
+
+function selectorMatchesSet(selector: ParsedSelector, target: ReadonlySet<string>): boolean {
+  if (selector.hasPseudoElement) return false
+  for (let i = 0; i < selector.subjectClasses.length; i++) {
+    if (target.has(selector.subjectClasses[i]!)) return true
+  }
+  return false
+}
+
+/** Preserve every relevant selector's specificity, order and conditional blocks. */
+export function authoredVariableCSS(
+  source: string,
+  className: string,
+  slideClassName = "",
+  firstSlideClassName = "",
+  allSlideClassName?: string,
+): string {
+  const classes = new Set(className.split(/\s+/).filter(Boolean))
+  if (!classes.size) return ""
+  const slideClasses = new Set(slideClassName.split(/\s+/).filter(Boolean))
+  const firstSlideClasses = new Set(firstSlideClassName.split(/\s+/).filter(Boolean))
+  const parsed = parseStylesheet(source)
+
+  const root = `:is(${[...classes].map((name) => `.${name}`).join(",")})`
+  const cycles = ":is([data-kniff-loop-original],[data-kniff-loop-copy],[data-kniff-ssr-loop-copy])"
+  const slideSubjects = `${root} > *,${root} > .ssr-variant > *,${root} > ${cycles} > *,${root} > ${cycles} > .ssr-variant > *`
+
+  // Width min-content fix: when caller supplies allSlideClassName, inspect only
+  // rules matching this carousel's own slides instead of emitting every width
+  // rule across the entire site stylesheet.
+  let widthCSS = ""
+  if (parsed.hasAnyMinContent) {
+    let needsWidthFix = false
+    const widthItems: { conditions: readonly string[]; css: string }[] = []
+    if (allSlideClassName !== undefined) {
+      const allSlideClasses = new Set(allSlideClassName.split(/\s+/).filter(Boolean))
+      if (allSlideClasses.size) {
+        const candidateIndices = collectRuleIndices(parsed, [allSlideClasses])
+        for (let i = 0; i < candidateIndices.length; i++) {
+          const rule = parsed.rules[candidateIndices[i]!]!
+          if (!rule.values.width) continue
+          const matched = rule.selectors.filter((sel) => selectorMatchesSet(sel, allSlideClasses))
+          if (!matched.length) continue
+          const width = rule.values.width.replace(/^min-content(?=\s*!important|$)/, "auto")
+          needsWidthFix ||= width !== rule.values.width
+          const scoped = matched.map((sel) => `&:is(${sel.text})`)
+          widthItems.push({ conditions: rule.conditions, css: `${scoped.join(",")}{width:${width};}` })
         }
       }
-      if (firstSlideClasses.size) {
-        const matchedFirst = allSelectors.some((selector) =>
-          matchesClasses(selector, firstSlideClasses),
-        )
-        if (matchedFirst) {
-          const firstDecls = firstSlideViewportVariables(values, properties)
-          if (firstDecls) output += `${root}{${firstDecls}}`
+    } else {
+      for (let i = 0; i < parsed.widthRuleIndices.length; i++) {
+        const rule = parsed.rules[parsed.widthRuleIndices[i]!]!
+        const width = rule.values.width!.replace(/^min-content(?=\s*!important|$)/, "auto")
+        const scoped = rule.selectors
+          .filter((sel) => !sel.hasPseudoElement)
+          .map((sel) => `&:is(${sel.text})`)
+        if (scoped.length) {
+          needsWidthFix ||= width !== rule.values.width
+          widthItems.push({ conditions: rule.conditions, css: `${scoped.join(",")}{width:${width};}` })
         }
       }
     }
-    return output
+    if (needsWidthFix) {
+      widthCSS = `:where(${slideSubjects}){${emitWithConditions(widthItems)}}`
+    }
   }
-  const widthCSS = visit(text, true)
-  const authoredCSS = visit(text, false)
-  return ((needsWidthFix ? `:where(${slideSubjects}){${widthCSS}}` : "") + authoredCSS).replace(
-    /</g,
-    "\\3c ",
-  )
+
+  const relevantIndices = collectRuleIndices(parsed, [classes, slideClasses, firstSlideClasses])
+  const authoredItems: { conditions: readonly string[]; css: string }[] = []
+  for (let i = 0; i < relevantIndices.length; i++) {
+    const rule = parsed.rules[relevantIndices[i]!]!
+    let ruleOut = ""
+    const vpSelectors = rule.selectors.filter((sel) => selectorMatchesSet(sel, classes))
+    if (vpSelectors.length) {
+      let declarations = ""
+      for (let p = 0; p < rule.properties.length; p++) {
+        const [property, value] = rule.properties[p]!
+        declarations += variables(
+          property,
+          property === "width" && isFillWidth(value, rule.values.flex, rule.values["flex-grow"])
+            ? "100cqw" + (/!important/i.test(value) ? " !important" : "")
+            : value,
+        )
+        declarations += viewportLayoutVariables(property, value)
+      }
+      if (declarations) ruleOut += `${vpSelectors.map((s) => s.text).join(",")}{${declarations}}`
+    }
+    if (slideClasses.size) {
+      const matchedSlides = rule.selectors.filter((sel) => selectorMatchesSet(sel, slideClasses))
+      if (matchedSlides.length) {
+        const slideDecls = slideWidthVariables(rule.values, rule.properties)
+        if (slideDecls) ruleOut += `${matchedSlides.map((s) => s.text).join(",")}{${slideDecls}}`
+      }
+    }
+    if (firstSlideClasses.size) {
+      const matchedFirst = rule.selectors.some((sel) => selectorMatchesSet(sel, firstSlideClasses))
+      if (matchedFirst) {
+        const firstDecls = firstSlideViewportVariables(rule.values, rule.properties)
+        if (firstDecls) ruleOut += `${root}{${firstDecls}}`
+      }
+    }
+    if (ruleOut) authoredItems.push({ conditions: rule.conditions, css: ruleOut })
+  }
+
+  return (widthCSS + emitWithConditions(authoredItems)).replace(/</g, "\\3c ")
 }
 
 export interface AuthoredGroupOptions {
@@ -390,13 +676,6 @@ interface ResolvedViewport {
   alpha: number
   wCap: number
 }
-
-interface MediaRange {
-  min: number
-  max: number
-}
-
-const interactivePseudo = /:(?:hover|active|focus|focus-visible|focus-within)\b/i
 
 function stripImportant(raw: string): string {
   return raw.replace(/\s*!important\s*$/i, "").trim()
@@ -456,20 +735,6 @@ function parseAspectRatio(raw?: string): number | undefined {
     return Number.isFinite(a) && Number.isFinite(b) && a > 0 && b > 0 ? a / b : undefined
   }
   return undefined
-}
-
-function parseMediaRange(header: string): MediaRange | null {
-  const cond = header.replace(/^@media\s*/i, "").trim()
-  if (!cond) return { min: 0, max: Infinity }
-  if (/\b(?:print|prefers-|hover|pointer|orientation|aspect-ratio)\b/i.test(cond)) return null
-  let min = 0
-  let max = Infinity
-  for (const match of cond.matchAll(/\(\s*(min|max)-width\s*:\s*([\d.]+)px\s*\)/gi)) {
-    const value = Number(match[2])
-    if (match[1]!.toLowerCase() === "min") min = Math.max(min, value)
-    else max = Math.min(max, value)
-  }
-  return { min, max }
 }
 
 function recordProp(target: Record<string, string>, property: string, raw: string) {
@@ -768,9 +1033,11 @@ export function authoredGroupCSS(source: string, options: AuthoredGroupOptions):
   if (!viewportSelector || !vpClasses.size || slideClasses.length < 2) return ""
 
   const slideIndexByClass = new Map<string, number[]>()
+  const allSlideClassSet = new Set<string>()
   for (let i = 0; i < slideClasses.length; i++) {
     for (const token of slideClasses[i]!) {
       if (!token) continue
+      allSlideClassSet.add(token)
       let list = slideIndexByClass.get(token)
       if (!list) {
         list = []
@@ -797,98 +1064,40 @@ export function authoredGroupCSS(source: string, options: AuthoredGroupOptions):
   }
   getBucket("", { min: 0, max: Infinity })
 
-  const text = source.replace(/\/\*[\s\S]*?\*\//g, "")
-  const subjectClasses = (selector: string): string[] => {
-    if (interactivePseudo.test(selector)) return []
-    const compound = split(selector, (c) => /\s|[>+~]/.test(c)).slice(-1)[0] ?? ""
-    if (compound.includes("::")) return []
-    const subject = compound.split(":")[0] ?? ""
-    return [...subject.matchAll(/\.([\w-]+)/g)].map((m) => m[1]!)
-  }
+  const parsed = parseStylesheet(source)
+  const relevantIndices = collectRuleIndices(parsed, [vpClasses, allSlideClassSet])
+  for (let i = 0; i < relevantIndices.length; i++) {
+    const rule = parsed.rules[relevantIndices[i]!]!
+    if (rule.groupMediaHeader === null || rule.groupMediaRange === null) continue
 
-  function scan(input: string, mediaHeader: string, mediaRange: MediaRange) {
-    let cursor = 0
-    while (cursor < input.length) {
-      const opening = input.indexOf("{", cursor)
-      if (opening < 0) break
-      const header = input.slice(cursor, opening).trim()
-      let depth = 1,
-        quote = "",
-        end = opening + 1
-      for (; end < input.length && depth; end++) {
-        const ch = input[end]!
-        if (ch === "\\") {
-          end++
-          continue
-        }
-        if (quote) {
-          if (ch === quote) quote = ""
-          continue
-        }
-        if (ch === '"' || ch === "'") {
-          quote = ch
-          continue
-        }
-        if (ch === "{") depth++
-        if (ch === "}") depth--
+    let matchedViewport = false
+    const matchedSlides = new Set<number>()
+    for (let s = 0; s < rule.selectors.length; s++) {
+      const sel = rule.selectors[s]!
+      if (sel.hasPseudoElement || sel.interactive) continue
+      for (let c = 0; c < sel.subjectClasses.length; c++) {
+        const cls = sel.subjectClasses[c]!
+        if (vpClasses.has(cls)) matchedViewport = true
+        const indices = slideIndexByClass.get(cls)
+        if (indices) for (let k = 0; k < indices.length; k++) matchedSlides.add(indices[k]!)
       }
-      if (depth) break
-      const body = input.slice(opening + 1, end - 1)
-      cursor = end
-      if (/^@media\b/i.test(header)) {
-        const range = parseMediaRange(header)
-        if (!range) continue
-        const mergedRange: MediaRange = {
-          min: Math.max(mediaRange.min, range.min),
-          max: Math.min(mediaRange.max, range.max),
-        }
-        if (mergedRange.min <= mergedRange.max) {
-          scan(
-            body,
-            mediaHeader ? `${mediaHeader} and ${header.replace(/^@media\s*/i, "")}` : header,
-            mergedRange,
-          )
-        }
-        continue
-      }
-      if (/^@layer\b/i.test(header)) {
-        scan(body, mediaHeader, mediaRange)
-        continue
-      }
-      if (header.startsWith("@") || body.includes("{")) continue
+    }
+    if (!matchedViewport && !matchedSlides.size) continue
 
-      const selectors = split(header, (c) => c === ",")
-      let matchedViewport = false
-      const matchedSlides = new Set<number>()
-      for (const selector of selectors) {
-        for (const cls of subjectClasses(selector)) {
-          if (vpClasses.has(cls)) matchedViewport = true
-          const indices = slideIndexByClass.get(cls)
-          if (indices) for (const idx of indices) matchedSlides.add(idx)
+    const bucket = getBucket(rule.groupMediaHeader, rule.groupMediaRange)
+    for (let p = 0; p < rule.properties.length; p++) {
+      const [property, raw] = rule.properties[p]!
+      if (matchedViewport) recordProp(bucket.viewport, property, raw)
+      for (const idx of matchedSlides) {
+        let props = bucket.slides.get(idx)
+        if (!props) {
+          props = {}
+          bucket.slides.set(idx, props)
         }
-      }
-      if (!matchedViewport && !matchedSlides.size) continue
-
-      const bucket = getBucket(mediaHeader, mediaRange)
-      const declarations = split(body, (c) => c === ";")
-      for (const decl of declarations) {
-        const colon = decl.indexOf(":")
-        if (colon <= 0) continue
-        const property = decl.slice(0, colon).trim().toLowerCase()
-        const raw = decl.slice(colon + 1).trim()
-        if (matchedViewport) recordProp(bucket.viewport, property, raw)
-        for (const idx of matchedSlides) {
-          let props = bucket.slides.get(idx)
-          if (!props) {
-            props = {}
-            bucket.slides.set(idx, props)
-          }
-          recordProp(props, property, raw)
-        }
+        recordProp(props, property, raw)
       }
     }
   }
-  scan(text, "", { min: 0, max: Infinity })
 
   const ordered = [...buckets.values()]
   let output = ""

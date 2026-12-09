@@ -130,22 +130,39 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
     const edgeClassSet = new Set<string>()
     const slideClasses: string[][] = []
     const slideInlineStyles: (React.CSSProperties | undefined)[] = []
+    const allSlideClassSet = new Set<string>()
     for (const child of children) {
       if (!isValidElement(child) || isIgnoredSlideElement(child)) continue
       const tokens = new Set<string>()
       const styleBox: { style?: React.CSSProperties } = {}
       collectSlideClassNames(child, tokens, styleBox)
+      for (const token of tokens) allSlideClassSet.add(token)
       slideClasses.push([...tokens])
       slideInlineStyles.push(styleBox.style)
     }
-    if (children.length > 0) {
-      collectSlideClassNames(children[0], firstClassSet)
+    let firstValidIndex = -1
+    let lastValidIndex = -1
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]
+      if (!isValidElement(child) || isIgnoredSlideElement(child)) continue
+      if (firstValidIndex < 0) firstValidIndex = i
+      lastValidIndex = i
+    }
+    if (firstValidIndex >= 0) {
+      collectSlideClassNames(children[firstValidIndex], firstClassSet)
       for (const token of firstClassSet) edgeClassSet.add(token)
-      if (children.length > 1) collectSlideClassNames(children[children.length - 1], edgeClassSet)
+      if (lastValidIndex > firstValidIndex)
+        collectSlideClassNames(children[lastValidIndex], edgeClassSet)
     }
     const edgeClasses = [...edgeClassSet].join(" ")
     const firstClasses = [...firstClassSet].join(" ")
-    const authored = useAuthoredStyles(layer.className ?? "", edgeClasses, firstClasses)
+    const allSlideClasses = [...allSlideClassSet].join(" ")
+    const authored = useAuthoredStyles(
+      layer.className ?? "",
+      edgeClasses,
+      firstClasses,
+      allSlideClasses,
+    )
     const scope = React.useContext(CarouselContext) as any
     const localId = React.useId()
     const id = scope?.id ?? localId
@@ -221,19 +238,28 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
         dangerouslySetInnerHTML={{ __html: authored.css }}
       />
     )
+    const boundarySelector = scope?.boundarySelector ?? "body"
+    const contextValue = React.useMemo(
+      () => ({
+        id,
+        boundarySelector,
+        viewportSelector,
+        viewport,
+      }),
+      [id, boundarySelector, viewportSelector, viewport],
+    )
+    const hasEdgeMarks = firstValidIndex >= 0 && lastValidIndex > firstValidIndex
     const cycles = children.length < 2 || loopEnabled === false ? [0] : loopEnabled ? [-3, -2, -1, 0, 1, 2, 3] : [-1, 0]
     return (
-      <CarouselContext.Provider
-        value={{
-          id,
-          boundarySelector: scope?.boundarySelector ?? "body",
-          viewportSelector: `[data-kniff-viewport="${id}"]`,
-          viewport,
-        }}
-      >
+      <CarouselContext.Provider value={contextValue}>
         {React.createElement(
           Component,
-          { ...styledProps, "data-kniff-react-loop": "" } as P,
+          {
+            ...styledProps,
+            "data-kniff-react-loop": "",
+            ...(hasEdgeMarks ? { "data-kniff-edge-marked": "" } : {}),
+            ...(loopEnabled ? { "data-kniff-has-loop-copies": "" } : {}),
+          } as P,
           cycles.map((cycle) => {
             const slides = children.map((child, index) => {
               if (!isValidElement(child)) return child
@@ -241,10 +267,14 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
                 key: `${cycle}:${child.key ?? index}`,
                 ...(cycle ? { ref: null, id: undefined, tabIndex: -1 } : {}),
               })
-              if (cycle === 0 && children.length > 1) {
+              if (cycle === 0 && isIgnoredSlideElement(child)) {
+                next = markEdgeElement(next, { "data-kniff-ignore-slide": "" }) as ReactElement<
+                  Record<string, unknown>
+                >
+              } else if (cycle === 0 && firstValidIndex >= 0 && lastValidIndex > firstValidIndex) {
                 const edgeAttrs: Record<string, string> = {}
-                if (index === 0) edgeAttrs["data-kniff-first-slide"] = ""
-                if (index === children.length - 1) edgeAttrs["data-kniff-last-slide"] = ""
+                if (index === firstValidIndex) edgeAttrs["data-kniff-first-slide"] = ""
+                if (index === lastValidIndex) edgeAttrs["data-kniff-last-slide"] = ""
                 if (
                   edgeAttrs["data-kniff-first-slide"] !== undefined ||
                   edgeAttrs["data-kniff-last-slide"] !== undefined

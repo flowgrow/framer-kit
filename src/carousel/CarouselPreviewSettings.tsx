@@ -15,6 +15,84 @@ import type { KniffCarouselSettingsProps } from "./KniffCarouselSettings.tsx"
 import { cssTransform, previousSlideEffect, slideBoxes, snapPosition, whenCarouselNear } from "./snapGeometry.ts"
 import { useContext, useLayoutEffect, useRef } from "react"
 
+const CAROUSEL_BASE_CSS = `
+div[data-framer-name]:has(> style[data-kniff-preview-settings]),
+div[data-framer-name]:has(> style[data-kniff-ramka-wrapper-style]) {
+  display: none !important;
+}
+@property --kniff-bleed-page-span {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+:where([data-kniff-viewport]) {
+  position: relative;
+}
+[data-kniff-viewport] {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  box-sizing: border-box;
+  min-width: 0;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  overscroll-behavior-x: none;
+  overflow-anchor: none;
+  justify-content: flex-start !important;
+  scroll-snap-type: x mandatory;
+  scroll-padding-left: var(--kniff-pad-left);
+  scroll-padding-right: var(--kniff-pad-right);
+  scrollbar-width: none !important;
+
+  > [data-kniff-ssr-loop-copy] {
+    display: none !important;
+  }
+  > [data-kniff-snap-marker] {
+    position: absolute !important;
+    top: 0;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+    scroll-snap-stop: always;
+  }
+  &[data-kniff-snap-markers] {
+    > :where(:not(.ssr-variant, [data-kniff-snap-marker], [data-kniff-loop-original], [data-kniff-loop-copy], [data-kniff-ssr-loop-copy])),
+    > :where(.ssr-variant) > *,
+    > :where([data-kniff-loop-original], [data-kniff-loop-copy]) > :where(:not(.ssr-variant)),
+    > :where([data-kniff-loop-original], [data-kniff-loop-copy]) > :where(.ssr-variant) > * {
+      scroll-snap-align: none !important;
+    }
+  }
+  > :where(:not(.ssr-variant, [data-kniff-snap-marker], [data-kniff-loop-original], [data-kniff-loop-copy], [data-kniff-ssr-loop-copy])),
+  > :where(.ssr-variant) > *,
+  > :where([data-kniff-loop-original], [data-kniff-loop-copy]) > :where(:not(.ssr-variant)),
+  > :where([data-kniff-loop-original], [data-kniff-loop-copy]) > :where(.ssr-variant) > * {
+    flex-shrink: 0 !important;
+    &[data-kniff-slide-position="current"] { z-index: 1 !important; }
+    scroll-snap-stop: always;
+    &[data-kniff-ignore-slide] { scroll-snap-align: none !important; }
+  }
+  &[data-kniff-loop] {
+    transform: translateZ(0);
+    > :where([data-kniff-loop-original], [data-kniff-loop-copy]) > *,
+    > :where([data-kniff-loop-original], [data-kniff-loop-copy]) > .ssr-variant > *,
+    :where(.ssr-variant) > * {
+      margin-inline: 0 !important;
+    }
+  }
+  &::-webkit-scrollbar {
+    display: none !important;
+  }
+}
+`
+
+function ensureCarouselBaseStyle(doc: Document | null | undefined) {
+  if (!doc || doc.querySelector("style[data-kniff-carousel-base]")) return
+  const style = doc.createElement("style")
+  style.setAttribute("data-kniff-carousel-base", "")
+  style.textContent = CAROUSEL_BASE_CSS
+  ;(doc.head ?? doc.documentElement).appendChild(style)
+}
+
 function target(id: string) {
   const value = JSON.stringify(id.trim()).replace(/</g, "\\3c ")
   return `:is([aria-label=${value}], [data-framer-name=${value}]:not([aria-label]))`
@@ -89,6 +167,9 @@ export function CarouselPreviewSettings({
   const hasTransform = Boolean(previous || current || next)
   const hasOpacity = previousOpacity !== 1 || currentOpacity !== 1 || nextOpacity !== 1
   const transformEnabled = slideTransforms?.enabled && (hasTransform || hasOpacity)
+  useLayoutEffect(() => {
+    ensureCarouselBaseStyle(styleRef.current?.ownerDocument ?? document)
+  }, [])
   useLayoutEffect(() => {
     if (!viewportSelector) return
     const el: HTMLElement | null = registeredViewport ??
@@ -311,6 +392,8 @@ export function CarouselPreviewSettings({
   ])
   if (!viewportSelector) return null
   const viewport = viewportSelector
+  const hasBaseStyle =
+    typeof document !== "undefined" && Boolean(document.querySelector("style[data-kniff-carousel-base]"))
   // Relative selectors stay inside the viewport's native CSS nesting block.
   const cycle = ":where([data-kniff-loop-original], [data-kniff-loop-copy])"
   const slides = `
@@ -319,7 +402,7 @@ export function CarouselPreviewSettings({
   > ${cycle} > :where(:not(.ssr-variant)),
   > ${cycle} > :where(.ssr-variant) > *`
   const content =
-    ":not(style, script, [data-kniff], [data-kniff-ramka-settings], :has([data-kniff-ramka-settings]), [data-kniff-ignore-slide], :has([data-kniff-ignore-slide]))"
+    ":not(style, script, [data-kniff], [data-kniff-ramka-settings], [data-kniff-ignore-slide])"
   const edgeSlide = (which: "first" | "last") => {
     const attr = which === "first" ? "[data-kniff-first-slide]" : "[data-kniff-last-slide]"
     const item = `:nth-${which === "first" ? "" : "last-"}child(1 of ${content}:not([data-kniff-loop-original], [data-kniff-loop-copy], [data-kniff-ssr-loop-copy]))`
@@ -328,10 +411,10 @@ export function CarouselPreviewSettings({
   > .ssr-variant > ${attr},
   > [data-kniff-loop-original] > ${attr},
   > [data-kniff-loop-original] > .ssr-variant > ${attr},
-  > ${item}:not(.ssr-variant),
-  > .ssr-variant${item} > ${content},
-  > ${cycle} > ${item}:not(.ssr-variant),
-  > ${cycle} > .ssr-variant${item} > ${content}`
+  &:not([data-kniff-edge-marked]) > ${item}:not(.ssr-variant),
+  &:not([data-kniff-edge-marked]) > .ssr-variant${item} > ${content},
+  &:not([data-kniff-edge-marked]) > ${cycle} > ${item}:not(.ssr-variant),
+  &:not([data-kniff-edge-marked]) > ${cycle} > .ssr-variant${item} > ${content}`
   }
   const firstSlide = edgeSlide("first")
   const lastSlide = edgeSlide("last")
@@ -370,7 +453,7 @@ ${boundary} ${viewport} {
   const ssrEffectsCSS = transformEnabled
     ? `
   ${slides} {
-    &:not([data-kniff-slide-position], [data-kniff], [data-kniff-ignore-slide], :has([data-kniff-ignore-slide])) {
+    &:not([data-kniff-slide-position], [data-kniff], [data-kniff-ignore-slide]) {
       ${effectDecls(next, nextOpacity)}
     }
   }
@@ -382,48 +465,21 @@ ${boundary} ${viewport} {
   }
   > :is([data-kniff-ssr-loop-copy], [data-kniff-loop-copy]:has(~ [data-kniff-loop-original])) > :where(:not(.ssr-variant)),
   > :is([data-kniff-ssr-loop-copy], [data-kniff-loop-copy]:has(~ [data-kniff-loop-original])) > :where(.ssr-variant) > * {
-    &:not([data-kniff-slide-position], [data-kniff], [data-kniff-ignore-slide], :has([data-kniff-ignore-slide])) {
+    &:not([data-kniff-slide-position], [data-kniff], [data-kniff-ignore-slide]) {
       ${effectDecls(previous, previousOpacity)}
     }
   }`
     : ""
-  const css = `
-div[data-framer-name]:has(> style[data-kniff-preview-settings]) {
-  display: none !important;
-}
-@property --kniff-bleed-page-span {
-  syntax: "<length>";
-  inherits: true;
-  initial-value: 0px;
-}
-${boundaryCSS}
-:where(${viewport}) {
-  position: relative;
-}
-${viewport} {
-  --kniff-slide-transition: ${customTransition ? JSON.stringify(slideTransition) : "initial"};
-  --kniff-initial-align: ${align};
-  --kniff-initial-position: ${align === "start" ? "0%" : align === "end" ? "100%" : "50%"};
-  display: flex !important;
+  const baseBlock = hasBaseStyle
+    ? ""
+    : `div[data-framer-name]:has(> style[data-kniff-preview-settings]) { display: none !important; }
+:where(${viewport}) { position: relative; }`
+  const viewportBaseDecls = hasBaseStyle
+    ? ""
+    : `  display: flex !important;
   flex-wrap: nowrap !important;
   box-sizing: border-box;
   min-width: 0;
-  ${
-    fullBleed
-      ? `flex: none !important;
-  width: var(--kniff-bleed-page-span) !important;
-  max-width: none !important;
-  margin-inline: calc((100% - var(--kniff-bleed-page-span)) / 2) !important;
-  --kniff-content-width: min(100cqw, var(--kniff-authored-width, 100cqw), var(--kniff-authored-max-width, 100cqw));
-  --kniff-gutter: calc((var(--kniff-bleed-page-span) - var(--kniff-content-width)) / 2);
-  --kniff-pad-left: calc(var(--kniff-authored-padding-left, 0px) + var(--kniff-gutter));
-  --kniff-pad-right: calc(var(--kniff-authored-padding-right, 0px) + var(--kniff-gutter));
-  padding-left: var(--kniff-pad-left) !important;
-  padding-right: var(--kniff-pad-right) !important;`
-      : `--kniff-gutter: 0px;
-  --kniff-pad-left: var(--kniff-authored-padding-left, 0px);
-  --kniff-pad-right: var(--kniff-authored-padding-right, 0px);`
-  }
   overflow-x: auto !important;
   overflow-y: hidden !important;
   overscroll-behavior-x: none;
@@ -433,36 +489,40 @@ ${viewport} {
   scroll-padding-left: var(--kniff-pad-left);
   scroll-padding-right: var(--kniff-pad-right);
   scrollbar-width: none !important;
-
-  > [data-kniff-ssr-loop-copy] {
-    display: none !important;
-  }
-  > [data-kniff-snap-marker] {
-    position: absolute !important;
-    top: 0;
-    height: 1px;
-    opacity: 0;
-    pointer-events: none;
-    scroll-snap-stop: always;
-  }
-  &[data-kniff-snap-markers] {
-    ${slides} {
-      scroll-snap-align: none !important;
-    }
+  > [data-kniff-ssr-loop-copy] { display: none !important; }
+  > [data-kniff-snap-marker] { position: absolute !important; top: 0; height: 1px; opacity: 0; pointer-events: none; scroll-snap-stop: always; }
+  &[data-kniff-snap-markers] { ${slides} { scroll-snap-align: none !important; } }
+  &[data-kniff-loop] { transform: translateZ(0); ${cycle} > *, ${cycle} > .ssr-variant > *, :where(.ssr-variant) > * { margin-inline: 0 !important; } }
+  &::-webkit-scrollbar { display: none !important; }`
+  const css = `${baseBlock}
+${boundaryCSS}
+${viewport} {
+  --kniff-slide-transition: ${customTransition ? JSON.stringify(slideTransition) : "initial"};
+  --kniff-initial-align: ${align};
+  --kniff-initial-position: ${align === "start" ? "0%" : align === "end" ? "100%" : "50%"};
+${viewportBaseDecls}
+  ${
+    fullBleed
+      ? `flex: none !important;
+  width: var(--kniff-bleed-page-span, 100vw) !important;
+  max-width: none !important;
+  margin-inline: calc((100% - var(--kniff-bleed-page-span, 100vw)) / 2) !important;
+  --kniff-content-width: min(100cqw, var(--kniff-authored-width, 100cqw), var(--kniff-authored-max-width, 100cqw));
+  --kniff-gutter: calc((var(--kniff-bleed-page-span, 100vw) - var(--kniff-content-width)) / 2);
+  --kniff-pad-left: calc(var(--kniff-authored-padding-left, 0px) + var(--kniff-gutter));
+  --kniff-pad-right: calc(var(--kniff-authored-padding-right, 0px) + var(--kniff-gutter));
+  padding-left: var(--kniff-pad-left) !important;
+  padding-right: var(--kniff-pad-right) !important;`
+      : `--kniff-gutter: 0px;
+  --kniff-pad-left: var(--kniff-authored-padding-left, 0px);
+  --kniff-pad-right: var(--kniff-authored-padding-right, 0px);`
   }
   ${slides} {
-    flex-shrink: 0 !important;
-    &[data-kniff-slide-position="current"] { z-index: 1 !important; }
+    ${hasBaseStyle ? "" : "flex-shrink: 0 !important; scroll-snap-stop: always; &[data-kniff-slide-position=\"current\"] { z-index: 1 !important; } &[data-kniff-ignore-slide] { scroll-snap-align: none !important; }"}
     scroll-snap-align: ${align};
-    scroll-snap-stop: always;
-    &[data-kniff-ignore-slide], &:has([data-kniff-ignore-slide]) { scroll-snap-align: none !important; }
   }
-  ${firstSlide} {
-    margin-inline-start: ${firstSlideMargin};
-  }
-  ${lastSlide} {
-    margin-inline-end: ${lastSlideMargin};
-  }
+  ${firstSlideMargin !== "0px" ? `${firstSlide} { margin-inline-start: ${firstSlideMargin}; }` : ""}
+  ${lastSlideMargin !== "0px" ? `${lastSlide} { margin-inline-end: ${lastSlideMargin}; }` : ""}
   ${
     by !== 1
       ? `&:not([data-kniff-slide-by]) {
@@ -476,8 +536,7 @@ ${viewport} {
   ${
     loop
       ? `
-  /* Align the first slide while the viewport is waiting for its loop copies. */
-  &:not([data-kniff-loop]):not(:has(> [data-kniff-loop-copy])) {
+  &:not([data-kniff-loop]):not([data-kniff-has-loop-copies]) {
     ${
       align !== "start"
         ? `${firstSlide} {
@@ -515,19 +574,6 @@ ${viewport} {
   }`
       : ""
   }
-  /* Retain the accepted Safari compositor workaround. */
-  &[data-kniff-loop] {
-    transform: translateZ(0);
-
-    ${cycle} > *,
-    ${cycle} > .ssr-variant > *,
-    :where(.ssr-variant) > * {
-      margin-inline: 0 !important;
-    }
-  }
-  &::-webkit-scrollbar {
-    display: none !important;
-  }
 }
 `
   return (
@@ -535,6 +581,7 @@ ${viewport} {
       <style
         ref={styleRef}
         data-kniff-preview-settings=""
+        suppressHydrationWarning
         dangerouslySetInnerHTML={{ __html: css }}
       />
       {grouped.css ? (

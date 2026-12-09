@@ -106,6 +106,36 @@ describe("compact collector output", () => {
     expect(css).toContain("@supports(display:grid){&:is(.variant){width:300px;}}")
     expect(css).not.toContain("::before")
   })
+  it("scopes width workaround to carousel slides when allSlideClassName is provided", () => {
+    const source = `
+      .unrelated-footer{width:min-content}
+      .unrelated-nav{width:100%}
+      .page .vp{padding:0 24px;width:100%}
+      .page .card{width:400px}
+      .page .intrinsic-slide{width:min-content}
+      @media (max-width:600px){.page .intrinsic-slide{width:280px}.unrelated-nav{width:50%}}
+    `
+    // Carousel whose slides have fixed width emits NO width workaround even when unrelated site CSS uses min-content.
+    const fixedCarousel = authoredVariableCSS(source, "vp", "card", "card", "card")
+    expect(fixedCarousel).not.toContain(":where")
+    expect(fixedCarousel).not.toContain("unrelated-footer")
+    expect(fixedCarousel).not.toContain("unrelated-nav")
+    expect(fixedCarousel).toContain("--kniff-authored-padding-left:24px")
+
+    // Carousel whose slide actually uses width:min-content emits ONLY that slide's width rules.
+    const intrinsicCarousel = authoredVariableCSS(
+      source,
+      "vp",
+      "intrinsic-slide",
+      "intrinsic-slide",
+      "intrinsic-slide",
+    )
+    expect(intrinsicCarousel).toContain(":where(")
+    expect(intrinsicCarousel).toContain("&:is(.page .intrinsic-slide){width:auto;}")
+    expect(intrinsicCarousel).toContain("&:is(.page .intrinsic-slide){width:280px;}")
+    expect(intrinsicCarousel).not.toContain("unrelated-footer")
+    expect(intrinsicCarousel).not.toContain("unrelated-nav")
+  })
   it("computes SSR slide width variables for aspect-ratio and explicit widths across breakpoints", () => {
     const css = authoredVariableCSS(
       `

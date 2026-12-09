@@ -106,10 +106,40 @@ function createGalleryOverride<P extends object>(
   const Override = forwardRef<unknown, P>((props, forwardedRef) => {
     const parentGallery = useContext(RamkaGalleryContext) as any
     const [items, updateItems] = useState<RamkaMediaItem[]>([])
-    const setItems = useCallback(
-      (next: React.SetStateAction<RamkaMediaItem[]>) =>
-        React.startTransition(() => updateItems(next)),
-      [],
+    const pendingItemOpsRef = useRef<Map<string, RamkaMediaItem | null>>(new Map())
+    const flushScheduledRef = useRef(false)
+    const scheduleItemFlush = useCallback(() => {
+      if (flushScheduledRef.current) return
+      flushScheduledRef.current = true
+      queueMicrotask(() => {
+        flushScheduledRef.current = false
+        const ops = pendingItemOpsRef.current
+        if (!ops.size) return
+        const snapshot = Array.from(ops.entries())
+        ops.clear()
+        React.startTransition(() => {
+          updateItems((current) => {
+            let next = current
+            for (const [id, media] of snapshot) {
+              if (media === null) {
+                if (next.some((item) => item.id === id)) {
+                  next = next.filter((item) => item.id !== id)
+                }
+              } else {
+                next = upsertMedia(next, media)
+              }
+            }
+            return next
+          })
+        })
+      })
+    }, [])
+    const queueItemOp = useCallback(
+      (id: string, media: RamkaMediaItem | null) => {
+        pendingItemOpsRef.current.set(id, media)
+        scheduleItemFlush()
+      },
+      [scheduleItemFlush],
     )
     const triggerIndicesRef = useRef(new Map<string, number>())
     const nextTriggerIndexRef = useRef(0)
@@ -137,11 +167,7 @@ function createGalleryOverride<P extends object>(
         const slots = lightboxContentSlots.get(element)
         const image = extractRamkaMedia(id, index, element)
         if (!image && !slots?.content) {
-          setItems((current) =>
-            current.some((item) => item.id === id)
-              ? current.filter((item) => item.id !== id)
-              : current,
-          )
+          queueItemOp(id, null)
           return
         }
         const media: RamkaMediaItem = {
@@ -157,17 +183,17 @@ function createGalleryOverride<P extends object>(
           ...(slots ? { slots } : {}),
         }
         if (viewport?.contains(element)) media.carouselViewport = viewport
-        setItems((current) => upsertMedia(current, media))
+        queueItemOp(id, media)
       },
-      [],
+      [queueItemOp],
     )
 
     const registerTrigger = useCallback(
       (id: string, index: number, element: HTMLElement, viewport: HTMLElement | null) => {
         refreshTrigger(id, index, element, viewport)
-        return () => setItems((current) => current.filter((item) => item.id !== id))
+        return () => queueItemOp(id, null)
       },
-      [refreshTrigger],
+      [refreshTrigger, queueItemOp],
     )
 
     useEffect(() => {

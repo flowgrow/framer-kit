@@ -1,5 +1,5 @@
 // GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/hooks/useAuthoredStyles.ts — follow AGENTS.md and verify both copies before publishing.
-import { useEffect, useId, useState, type CSSProperties } from "react"
+import { startTransition, useEffect, useId, useRef, useState, type CSSProperties } from "react"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { authoredGroupCSS, authoredVariableCSS, readAuthoredCSS } from "../carousel/authoredStyles.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.
@@ -9,18 +9,35 @@ export function useAuthoredStyles(
   className: string,
   slideClassNames = "",
   firstSlideClassNames = "",
+  allSlideClassNames?: string,
 ) {
   const id = `kniff-authored-${useId()}`
+  const key = `${className}|${slideClassNames}|${firstSlideClassNames}|${allSlideClassNames ?? ""}`
+  const hydratedKeyRef = useRef<string | null>(null)
   const [css, setCSS] = useState(() => {
     // Reuse the exact SSR snapshot: the client collector is empty, and Framer's
     // optimizer may have rewritten the source stylesheet since server rendering.
     const snapshot = typeof document !== "undefined" ? document.getElementById(id) : null
-    return (
-      snapshot?.textContent ??
-      authoredVariableCSS(readAuthoredCSS(), className, slideClassNames, firstSlideClassNames)
+    if (snapshot?.textContent != null) {
+      hydratedKeyRef.current = key
+      return snapshot.textContent
+    }
+    return authoredVariableCSS(
+      readAuthoredCSS(),
+      className,
+      slideClassNames,
+      firstSlideClassNames,
+      allSlideClassNames,
     )
   })
   useEffect(() => {
+    // Skip redundant recomputation on initial hydration when SSR already emitted
+    // the exact stylesheet for these classes.
+    if (hydratedKeyRef.current === key) {
+      hydratedKeyRef.current = null
+      return
+    }
+    hydratedKeyRef.current = null
     // Preview/editor styles are inserted before passive effects. Also refresh
     // when a variant changes the received class. No resize/mutation observer.
     const next = authoredVariableCSS(
@@ -28,9 +45,10 @@ export function useAuthoredStyles(
       className,
       slideClassNames,
       firstSlideClassNames,
+      allSlideClassNames,
     )
-    if (next) setCSS(next)
-  }, [className, slideClassNames, firstSlideClassNames])
+    if (next) startTransition(() => setCSS((prev) => (prev === next ? prev : next)))
+  }, [key, className, slideClassNames, firstSlideClassNames, allSlideClassNames])
   return { id, css }
 }
 
@@ -44,21 +62,29 @@ export function useGroupedAuthoredStyles(
 ) {
   const id = `kniff-groups-${useId()}`
   const slideKey = slideClasses.map((tokens) => tokens.join(" ")).join("|")
+  const key = `${viewportSelector}|${viewportClassName}|${slideKey}|${by}`
+  const hydratedKeyRef = useRef<string | null>(null)
   const [css, setCSS] = useState(() => {
     const snapshot = typeof document !== "undefined" ? document.getElementById(id) : null
-    return (
-      snapshot?.textContent ??
-      authoredGroupCSS(readAuthoredCSS(), {
-        viewportSelector,
-        viewportClassName,
-        viewportInlineStyle,
-        slideClasses,
-        slideInlineStyles,
-        by,
-      })
-    )
+    if (snapshot?.textContent != null) {
+      hydratedKeyRef.current = key
+      return snapshot.textContent
+    }
+    return authoredGroupCSS(readAuthoredCSS(), {
+      viewportSelector,
+      viewportClassName,
+      viewportInlineStyle,
+      slideClasses,
+      slideInlineStyles,
+      by,
+    })
   })
   useEffect(() => {
+    if (hydratedKeyRef.current === key) {
+      hydratedKeyRef.current = null
+      return
+    }
+    hydratedKeyRef.current = null
     const next = authoredGroupCSS(readAuthoredCSS(), {
       viewportSelector,
       viewportClassName,
@@ -67,8 +93,8 @@ export function useGroupedAuthoredStyles(
       slideInlineStyles,
       by,
     })
-    if (next || by === 1) setCSS(next)
+    if (next || by === 1) startTransition(() => setCSS((prev) => (prev === next ? prev : next)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewportSelector, viewportClassName, slideKey, by])
+  }, [key, viewportSelector, viewportClassName, slideKey, by])
   return { id, css }
 }

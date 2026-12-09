@@ -11,11 +11,28 @@ function parseBackgroundImage(value: string): string | undefined {
   return match?.[1]
 }
 
+const SKIP_BG_TAGS = new Set([
+  "STYLE",
+  "SCRIPT",
+  "SVG",
+  "PATH",
+  "P",
+  "SPAN",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "BR",
+])
+
 function findBackgroundMedia(root: HTMLElement): { element: HTMLElement; src: string } | undefined {
   if (typeof window === "undefined") return undefined
   const candidates = [root, ...root.querySelectorAll<HTMLElement>("*")]
 
   for (const element of candidates) {
+    if (SKIP_BG_TAGS.has(element.tagName)) continue
     const src = parseBackgroundImage(window.getComputedStyle(element).backgroundImage)
     if (src) return { element, src }
   }

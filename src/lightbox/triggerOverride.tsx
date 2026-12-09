@@ -82,25 +82,21 @@ function createTriggerOverride<P extends object>(
     const mergedRef = useCallback(
       (node: unknown) => {
         const nextElement = node instanceof HTMLElement ? node : null
-        setElement(nextElement)
+        React.startTransition(() => setElement(nextElement))
         assignRef(forwardedRef, node)
       },
       [forwardedRef],
     )
 
-    useLayoutEffect(() => {
-      if (!registerTrigger || !element) return
-      return registerTrigger(triggerId, registrationIndex, element, viewport)
-    }, [element, registrationIndex, registerTrigger, triggerId, viewport])
-
     useEffect(() => {
-      if (!refreshTrigger || !element || typeof MutationObserver === "undefined") {
-        return
-      }
+      if (!registerTrigger || !refreshTrigger || !element) return
+      // Hidden SSR loop copies are never interactive; skip registration and observers.
+      if (element.closest("[data-kniff-ssr-loop-copy]")) return
 
+      const unregister = registerTrigger(triggerId, registrationIndex, element, viewport)
       const refresh = () => refreshTrigger(triggerId, registrationIndex, element, viewport)
-      const observer = new MutationObserver(refresh)
-      observer.observe(element, {
+      const observer = typeof MutationObserver !== "undefined" ? new MutationObserver(refresh) : null
+      observer?.observe(element, {
         subtree: true,
         childList: true,
         characterData: true,
@@ -117,14 +113,14 @@ function createTriggerOverride<P extends object>(
       })
       element.addEventListener("load", refresh, true)
       element.addEventListener("kniff-lightbox-content-change", refresh)
-      refresh()
 
       return () => {
-        observer.disconnect()
+        observer?.disconnect()
         element.removeEventListener("load", refresh, true)
         element.removeEventListener("kniff-lightbox-content-change", refresh)
+        unregister?.()
       }
-    }, [element, registrationIndex, refreshTrigger, triggerId, viewport])
+    }, [element, registrationIndex, registerTrigger, refreshTrigger, triggerId, viewport])
 
     useLayoutEffect(() => {
       const triggerState = triggerStateRef.current
