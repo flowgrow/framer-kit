@@ -1,5 +1,5 @@
 // GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/hooks/useOverflowNavigation.ts — follow AGENTS.md and verify both copies before publishing.
-import { useEffect, useRef, useState, type RefObject } from "react"
+import { startTransition, useEffect, useRef, useState, type RefObject } from "react"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { activateCarousel, overflowSnapPoints, slideBoxes, whenCarouselNear } from "../carousel/snapGeometry.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.
@@ -247,7 +247,9 @@ export function useOverflowNavigation(
 
     let connection: ReturnType<typeof connectOverflowNavigation> | undefined
     const stopWaiting = whenCarouselNear(button, () => {
-      connection = connectOverflowNavigation(id.trim(), button, viewportRef, setAvailable)
+      connection = connectOverflowNavigation(id.trim(), button, viewportRef, (next) => {
+        startTransition(() => setAvailable((prev) => (prev === next ? prev : next)))
+      })
       refreshRef.current = connection.refresh
     })
     return () => {

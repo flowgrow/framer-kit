@@ -20,16 +20,21 @@ function navigationOverride<P extends object>(
     const [available, setAvailable] = React.useState<number | null>(null)
     const ref = React.useCallback(
       (node: unknown) => {
-        setButton(node instanceof HTMLElement ? node : null)
+        const next = node instanceof HTMLElement ? node : null
+        React.startTransition(() => setButton((prev) => (prev === next ? prev : next)))
         if (typeof forwardedRef === "function") forwardedRef(node)
         else if (forwardedRef) forwardedRef.current = node
       },
       [forwardedRef],
     )
     const disabled = !viewport || (available !== null && !(available & (direction === 1 ? 2 : 1)))
-    React.useLayoutEffect(() => {
-      setAvailable(null)
-      if (viewport) return observeNavigation(viewport, setAvailable)
+    React.useEffect(() => {
+      React.startTransition(() => setAvailable((prev) => (prev === null ? prev : null)))
+      if (viewport) {
+        return observeNavigation(viewport, (next) => {
+          React.startTransition(() => setAvailable((prev) => (prev === next ? prev : next)))
+        })
+      }
     }, [viewport])
     React.useLayoutEffect(() => {
       if (!button || !viewport) return
@@ -109,8 +114,12 @@ function withKniffCarouselHideNavigation(Component: React.ComponentType<any>): R
     const viewport = scope?.viewport
     const [available, setAvailable] = React.useState(0)
     React.useEffect(() => {
-      setAvailable(0)
-      if (viewport) return observeNavigation(viewport, setAvailable)
+      React.startTransition(() => setAvailable((prev) => (prev === 0 ? prev : 0)))
+      if (viewport) {
+        return observeNavigation(viewport, (next) => {
+          React.startTransition(() => setAvailable((prev) => (prev === next ? prev : next)))
+        })
+      }
     }, [viewport])
     if (RenderTarget.current() === RenderTarget.canvas) return <Component {...props} ref={ref} />
     return <Component {...props} ref={ref}
@@ -124,7 +133,7 @@ function withKniffCarouselPlayButton(Component: React.ComponentType<any>): React
     const [button, setButton] = React.useState<HTMLElement | null>(null)
     const [variant, setVariant] = React.useState("Stopped")
     const ref = React.useCallback((node: HTMLElement | null) => {
-      setButton(node)
+      React.startTransition(() => setButton((prev) => (prev === node ? prev : node)))
       if (typeof forwardedRef === "function") forwardedRef(node)
       else if (forwardedRef) forwardedRef.current = node
     }, [forwardedRef])
@@ -132,9 +141,13 @@ function withKniffCarouselPlayButton(Component: React.ComponentType<any>): React
       if (!viewport || !button) return
       const update = () => {
         const state = viewport.dataset.kniffAutoMove
-        if (state === "running" || state === "waiting") setVariant("Playing")
-        else if (state === "held" || state === "settling") setVariant("Paused")
-        else setVariant("Stopped")
+        const next =
+          state === "running" || state === "waiting"
+            ? "Playing"
+            : state === "held" || state === "settling"
+              ? "Paused"
+              : "Stopped"
+        React.startTransition(() => setVariant((prev) => (prev === next ? prev : next)))
       }
       update()
       const observer = new MutationObserver(update)
@@ -175,7 +188,7 @@ function withKniffCarouselProgress(Component: React.ComponentType<any>): React.C
     const viewport = (React.useContext(CarouselContext) as any)?.viewport as HTMLElement | undefined
     const [bar, setBar] = React.useState<HTMLElement | null>(null)
     const ref = React.useCallback((node: HTMLElement | null) => {
-      setBar(node)
+      React.startTransition(() => setBar((prev) => (prev === node ? prev : node)))
       if (typeof forwardedRef === "function") forwardedRef(node)
       else if (forwardedRef) forwardedRef.current = node
     }, [forwardedRef])

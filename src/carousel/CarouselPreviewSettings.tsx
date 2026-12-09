@@ -13,7 +13,7 @@ import { useAutoMove } from "../hooks/useAutoMove.ts"
 import type { KniffCarouselSettingsProps } from "./KniffCarouselSettings.tsx"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { cssTransform, previousSlideEffect, slideBoxes, snapPosition, whenCarouselNear } from "./snapGeometry.ts"
-import { useContext, useLayoutEffect, useRef } from "react"
+import { useContext, useLayoutEffect, useRef, useState } from "react"
 
 const CAROUSEL_BASE_CSS = `
 div[data-framer-name]:has(> style[data-kniff-preview-settings]),
@@ -390,10 +390,11 @@ export function CarouselPreviewSettings({
     hasTransform,
     hasOpacity,
   ])
+  const [hasBaseStyle] = useState(
+    () => typeof document !== "undefined" && Boolean(document.querySelector("style[data-kniff-carousel-base]")),
+  )
   if (!viewportSelector) return null
   const viewport = viewportSelector
-  const hasBaseStyle =
-    typeof document !== "undefined" && Boolean(document.querySelector("style[data-kniff-carousel-base]"))
   // Relative selectors stay inside the viewport's native CSS nesting block.
   const cycle = ":where([data-kniff-loop-original], [data-kniff-loop-copy])"
   const slides = `

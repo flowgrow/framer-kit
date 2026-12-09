@@ -205,13 +205,8 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
     }, [])
     useEffect(() => {
       if (!viewport || !register) return
-      let cancelled = false
-      const frame = requestAnimationFrame(() => {
-        if (!cancelled) React.startTransition(() => register(viewport))
-      })
+      register(viewport)
       return () => {
-        cancelled = true
-        cancelAnimationFrame(frame)
         register((current: HTMLElement | null) => (current === viewport ? null : current))
       }
     }, [viewport, register])

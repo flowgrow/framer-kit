@@ -15,6 +15,7 @@ export function useAuthoredStyles(
   const key = `${className}|${slideClassNames}|${firstSlideClassNames}|${allSlideClassNames ?? ""}`
   const hydratedKeyRef = useRef<string | null>(null)
   const [css, setCSS] = useState(() => {
+    if (!className) return ""
     // Reuse the exact SSR snapshot: the client collector is empty, and Framer's
     // optimizer may have rewritten the source stylesheet since server rendering.
     const snapshot = typeof document !== "undefined" ? document.getElementById(id) : null
@@ -38,6 +39,7 @@ export function useAuthoredStyles(
       return
     }
     hydratedKeyRef.current = null
+    if (!className) return
     // Preview/editor styles are inserted before passive effects. Also refresh
     // when a variant changes the received class. No resize/mutation observer.
     const next = authoredVariableCSS(
@@ -64,7 +66,9 @@ export function useGroupedAuthoredStyles(
   const slideKey = slideClasses.map((tokens) => tokens.join(" ")).join("|")
   const key = `${viewportSelector}|${viewportClassName}|${slideKey}|${by}`
   const hydratedKeyRef = useRef<string | null>(null)
+  const active = by !== 1 && Boolean(viewportClassName) && slideClasses.length > 0
   const [css, setCSS] = useState(() => {
+    if (!active) return ""
     const snapshot = typeof document !== "undefined" ? document.getElementById(id) : null
     if (snapshot?.textContent != null) {
       hydratedKeyRef.current = key
@@ -85,6 +89,10 @@ export function useGroupedAuthoredStyles(
       return
     }
     hydratedKeyRef.current = null
+    if (!active) {
+      startTransition(() => setCSS((prev) => (prev === "" ? prev : "")))
+      return
+    }
     const next = authoredGroupCSS(readAuthoredCSS(), {
       viewportSelector,
       viewportClassName,
@@ -95,6 +103,6 @@ export function useGroupedAuthoredStyles(
     })
     if (next || by === 1) startTransition(() => setCSS((prev) => (prev === next ? prev : next)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, viewportSelector, viewportClassName, slideKey, by])
+  }, [active, key, viewportSelector, viewportClassName, slideKey, by])
   return { id, css }
 }

@@ -45,8 +45,18 @@ interface CarouselActivation {
   stop: () => void
 }
 
-const activatedCarousels = new WeakSet<HTMLElement>()
-const pendingCarousels = new WeakMap<HTMLElement, CarouselActivation>()
+function sharedStore<T>(key: string, create: () => T): T {
+  const sym = Symbol.for(key)
+  const store = globalThis as Record<symbol, T | undefined>
+  if (!store[sym]) store[sym] = create()
+  return store[sym]!
+}
+
+const activatedCarousels = sharedStore("kniff.activatedCarousels", () => new WeakSet<HTMLElement>())
+const pendingCarousels = sharedStore(
+  "kniff.pendingCarousels",
+  () => new WeakMap<HTMLElement, CarouselActivation>(),
+)
 const intentEvents = ["pointerdown", "focusin", "click"]
 
 export function activateCarousel(viewport: HTMLElement) {

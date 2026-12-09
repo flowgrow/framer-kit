@@ -6,29 +6,45 @@ import { groupSlideRanges, type SlideBy } from "../hooks/useSlideGroups.ts"
 
 const FRAMER_STYLE_SELECTOR =
   "style[data-framer-css-ssr],style[data-framer-css-ssr-minified],style[data-framer-css]"
+const CHUNK_SEPARATOR = "\n/*__kniff_chunk__*/\n"
 
-let cachedStyleNodes: HTMLStyleElement[] = []
-let cachedStyleLengths: number[] = []
-let cachedStyleText = ""
+function sharedStore<T>(key: string, create: () => T): T {
+  const sym = Symbol.for(key)
+  const store = globalThis as Record<symbol, T | undefined>
+  if (!store[sym]) store[sym] = create()
+  return store[sym]!
+}
+
+interface AuthoredReadCache {
+  nodes: HTMLStyleElement[]
+  lengths: number[]
+  text: string
+}
+
+const readCache = sharedStore<AuthoredReadCache>("kniff.authoredReadCache", () => ({
+  nodes: [],
+  lengths: [],
+  text: "",
+}))
 
 // Framer's private collector is populated during SSR only. Never measure layout.
 export function readAuthoredCSS(): string {
   if (typeof document === "undefined") {
     const collector = (Framer as unknown as { cssCollector?: { getStyles(): Iterable<string> } })
       .cssCollector
-    return collector ? [...collector.getStyles()].join("\n") : ""
+    return collector ? [...collector.getStyles()].join(CHUNK_SEPARATOR) : ""
   }
   const styles = Array.from(document.querySelectorAll<HTMLStyleElement>(FRAMER_STYLE_SELECTOR))
-  if (styles.length === cachedStyleNodes.length && styles.length > 0) {
+  if (styles.length === readCache.nodes.length && styles.length > 0) {
     let same = true
     for (let i = 0; i < styles.length; i++) {
       const style = styles[i]!
-      if (style !== cachedStyleNodes[i] || (style.textContent?.length ?? 0) !== cachedStyleLengths[i]) {
+      if (style !== readCache.nodes[i] || (style.textContent?.length ?? 0) !== readCache.lengths[i]) {
         same = false
         break
       }
     }
-    if (same) return cachedStyleText
+    if (same) return readCache.text
   }
   const lengths: number[] = []
   const parts: string[] = []
@@ -45,10 +61,10 @@ export function readAuthoredCSS(): string {
       parts.push("")
     }
   }
-  cachedStyleNodes = styles
-  cachedStyleLengths = lengths
-  cachedStyleText = parts.join("\n")
-  return cachedStyleText
+  readCache.nodes = styles
+  readCache.lengths = lengths
+  readCache.text = parts.join(CHUNK_SEPARATOR)
+  return readCache.text
 }
 
 // Split only outside strings, comments, brackets and functions. Framer emits flat
@@ -344,11 +360,27 @@ function extractSubjectClasses(selector: string): { hasPseudoElement: boolean; s
   return { hasPseudoElement: false, subjectClasses }
 }
 
-const stylesheetCache = new Map<string, ParsedStylesheet>()
-const MAX_STYLESHEET_CACHE = 4
+const stylesheetCache = sharedStore(
+  "kniff.parsedStylesheetCache",
+  () => new Map<string, ParsedStylesheet>(),
+)
+const styleChunkCache = sharedStore(
+  "kniff.parsedStyleChunkCache",
+  () => new Map<string, ParsedStylesheet>(),
+)
+const MAX_STYLESHEET_CACHE = 8
+const MAX_STYLE_CHUNK_CACHE = 32
 
-function parseStylesheet(source: string): ParsedStylesheet {
-  const cached = stylesheetCache.get(source)
+function cacheSet<K, V>(map: Map<K, V>, key: K, value: V, maxSize: number) {
+  if (map.size >= maxSize) {
+    const oldest = map.keys().next().value
+    if (oldest !== undefined) map.delete(oldest)
+  }
+  map.set(key, value)
+}
+
+function parseSingleStylesheet(source: string): ParsedStylesheet {
+  const cached = styleChunkCache.get(source)
   if (cached) return cached
 
   const text = source.includes("/*") ? source.replace(/\/\*[\s\S]*?\*\//g, "") : source
@@ -495,12 +527,63 @@ function parseStylesheet(source: string): ParsedStylesheet {
     widthRuleIndices,
     hasAnyMinContent,
   }
-  if (stylesheetCache.size >= MAX_STYLESHEET_CACHE) {
-    const oldest = stylesheetCache.keys().next().value
-    if (oldest !== undefined) stylesheetCache.delete(oldest)
-  }
-  stylesheetCache.set(source, parsed)
+  cacheSet(styleChunkCache, source, parsed, MAX_STYLE_CHUNK_CACHE)
   return parsed
+}
+
+function parseStylesheet(source: string): ParsedStylesheet {
+  const cached = stylesheetCache.get(source)
+  if (cached) return cached
+  if (!source.includes(CHUNK_SEPARATOR)) {
+    const single = parseSingleStylesheet(source)
+    cacheSet(stylesheetCache, source, single, MAX_STYLESHEET_CACHE)
+    return single
+  }
+  const rawChunks = source.split(CHUNK_SEPARATOR).filter(Boolean)
+  if (!rawChunks.length) {
+    const empty: ParsedStylesheet = {
+      rules: [],
+      rulesByClass: new Map(),
+      widthRuleIndices: [],
+      hasAnyMinContent: false,
+    }
+    cacheSet(stylesheetCache, source, empty, MAX_STYLESHEET_CACHE)
+    return empty
+  }
+  if (rawChunks.length === 1) {
+    const single = parseSingleStylesheet(rawChunks[0]!)
+    cacheSet(stylesheetCache, source, single, MAX_STYLESHEET_CACHE)
+    return single
+  }
+  const rules: ParsedRule[] = []
+  const rulesByClass = new Map<string, number[]>()
+  const widthRuleIndices: number[] = []
+  let hasAnyMinContent = false
+  for (let c = 0; c < rawChunks.length; c++) {
+    const chunk = parseSingleStylesheet(rawChunks[c]!)
+    const offset = rules.length
+    for (let i = 0; i < chunk.rules.length; i++) rules.push(chunk.rules[i]!)
+    if (chunk.hasAnyMinContent) hasAnyMinContent = true
+    for (let i = 0; i < chunk.widthRuleIndices.length; i++) {
+      widthRuleIndices.push(chunk.widthRuleIndices[i]! + offset)
+    }
+    for (const [cls, indices] of chunk.rulesByClass) {
+      let list = rulesByClass.get(cls)
+      if (!list) {
+        list = []
+        rulesByClass.set(cls, list)
+      }
+      for (let i = 0; i < indices.length; i++) list.push(indices[i]! + offset)
+    }
+  }
+  const merged: ParsedStylesheet = {
+    rules,
+    rulesByClass,
+    widthRuleIndices,
+    hasAnyMinContent,
+  }
+  cacheSet(stylesheetCache, source, merged, MAX_STYLESHEET_CACHE)
+  return merged
 }
 
 function collectRuleIndices(

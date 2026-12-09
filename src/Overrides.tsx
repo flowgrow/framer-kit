@@ -216,7 +216,10 @@ export function withKniffCarouselDot(Component: ComponentType<any>): ComponentTy
       const pair = probes.current
       if (!pair || !measure) return
       const elements = Array.from(pair.children) as HTMLElement[]
-      const resize = new ResizeObserver(() => measure(elements.map((el) => el.offsetWidth)))
+      const resize = new ResizeObserver(() => {
+        const next = elements.map((el) => el.offsetWidth)
+        React.startTransition(() => measure(next))
+      })
       elements.forEach((el) => resize.observe(el))
       return () => resize.disconnect()
     }, [measure])
