@@ -20,12 +20,22 @@ interface CarouselScope {
   ssrMeta?: CarouselSSRMeta
 }
 
-export const CarouselContext = React.createContext<CarouselScope | null>(null)
+function sharedContext<T>(key: string, defaultValue: T): React.Context<T> {
+  const sym = Symbol.for(key)
+  const store = globalThis as Record<symbol, React.Context<T> | undefined>
+  if (!store[sym]) store[sym] = React.createContext<T>(defaultValue)
+  return store[sym]!
+}
 
-export const CarouselSettingsSnapshot = React.createContext<string | null>(null)
-export const SetCarouselSettingsSnapshot = React.createContext<React.Dispatch<
+export const CarouselContext = sharedContext<CarouselScope | null>("kniff.CarouselContext", null)
+
+export const CarouselSettingsSnapshot = sharedContext<string | null>(
+  "kniff.CarouselSettingsSnapshot",
+  null,
+)
+export const SetCarouselSettingsSnapshot = sharedContext<React.Dispatch<
   React.SetStateAction<string | null>
-> | null>(null)
+> | null>("kniff.SetCarouselSettingsSnapshot", null)
 
 function withKniffContextBoundary<P extends object>(
   Component: React.ComponentType<P>,
@@ -34,8 +44,12 @@ function withKniffContextBoundary<P extends object>(
   const Override = React.forwardRef<unknown, P>((props, ref) => {
     const renderId = React.useId()
     const [viewport, setViewport] = React.useState<HTMLElement | null>(null)
-    // Registration gives React a new selector to commit after hydration, including the stylesheet.
-    const id = viewport ? `${renderId}-mounted` : renderId
+    // Only switch to a mounted selector when hydration left a mismatched DOM ID
+    // (e.g. Framer responsive ssr-variant switching), avoiding redundant <style> rewrites.
+    const needsMountedId = Boolean(
+      viewport && viewport.getAttribute("data-kniff-viewport") !== renderId,
+    )
+    const id = needsMountedId ? `${renderId}-mounted` : renderId
     const [settings, setSettings] = React.useState<string | null>(null)
     const register = React.useCallback((next: React.SetStateAction<HTMLElement | null>) => {
       React.startTransition(() => setViewport(next))

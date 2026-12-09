@@ -111,7 +111,7 @@ function createGalleryOverride<P extends object>(
     const scheduleItemFlush = useCallback(() => {
       if (flushScheduledRef.current) return
       flushScheduledRef.current = true
-      queueMicrotask(() => {
+      const flush = () => {
         flushScheduledRef.current = false
         const ops = pendingItemOpsRef.current
         if (!ops.size) return
@@ -132,7 +132,9 @@ function createGalleryOverride<P extends object>(
             return next
           })
         })
-      })
+      }
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(flush)
+      else queueMicrotask(flush)
     }, [])
     const queueItemOp = useCallback(
       (id: string, media: RamkaMediaItem | null) => {
@@ -146,7 +148,15 @@ function createGalleryOverride<P extends object>(
     const [ownConfig, updateConfig] = useState<RamkaGalleryConfig>(defaultRamkaGalleryConfig)
     const setConfig = useCallback(
       (next: React.SetStateAction<RamkaGalleryConfig>) =>
-        React.startTransition(() => updateConfig(next)),
+        React.startTransition(() =>
+          updateConfig((prev) => {
+            const resolved = typeof next === "function" ? next(prev) : next
+            if (resolved === prev) return prev
+            const keys = Object.keys(resolved) as (keyof RamkaGalleryConfig)[]
+            if (keys.every((k) => prev[k] === resolved[k])) return prev
+            return resolved
+          }),
+        ),
       [],
     )
 

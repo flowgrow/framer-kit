@@ -15,6 +15,10 @@ import { carouselViewportOverride } from "./carousel/withKniffCarousel.tsx"
 import { carouselButtonOverrides } from "./carousel/buttonOverrides.tsx"
 // @ts-ignore
 import { lightboxOverrides } from "./lightbox/overrides.tsx"
+// @ts-ignore
+export { KniffCarouselSettings, kniffCarouselSettingsPropertyControls } from "./carousel/KniffCarouselSettings.tsx"
+// @ts-ignore
+export { RamkaSettings, ramkaSettingsPropertyControls } from "./lightbox/RamkaSettings.tsx"
 
 // Contexts for outer frames.
 export function withKniffContext(Component: ComponentType<any>): ComponentType<any> {

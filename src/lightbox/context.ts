@@ -4,7 +4,14 @@ import { createContext, type CSSProperties, type ReactNode } from "react"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import type { RamkaGalleryContextValue } from "./types.ts"
 
-export const RamkaGalleryContext = createContext<RamkaGalleryContextValue | null>(null)
+const galleryContextKey = Symbol.for("kniff.RamkaGalleryContext")
+const contentSlotsKey = Symbol.for("kniff.lightboxContentSlots")
+const globalStore = globalThis as Record<symbol, unknown>
+
+export const RamkaGalleryContext = (globalStore[galleryContextKey] ??=
+  createContext<RamkaGalleryContextValue | null>(null)) as ReturnType<
+  typeof createContext<RamkaGalleryContextValue | null>
+>
 
 export interface LightboxContentLayout {
   sizing?: "fill" | "fixed" | undefined
@@ -50,4 +57,7 @@ export interface LightboxContentSlots extends LightboxContentLayout {
   caption?: ReactNode
 }
 
-export const lightboxContentSlots = new WeakMap<HTMLElement, LightboxContentSlots>()
+export const lightboxContentSlots = (globalStore[contentSlotsKey] ??= new WeakMap<
+  HTMLElement,
+  LightboxContentSlots
+>()) as WeakMap<HTMLElement, LightboxContentSlots>
