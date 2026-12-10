@@ -69,7 +69,7 @@ function withKniffContextBoundary<P extends object>(
       const resolved = typeof next === "function" ? next(viewportRef.current) : next
       if (resolved === viewportRef.current) return
       viewportRef.current = resolved
-      React.startTransition(() => setViewport(resolved))
+      setViewport(resolved)
     }, [])
     const updateSettings = React.useCallback((next: React.SetStateAction<string | null>) => {
       const resolved = typeof next === "function" ? next(settingsRef.current) : next

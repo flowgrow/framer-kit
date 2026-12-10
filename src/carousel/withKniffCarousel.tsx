@@ -22,6 +22,8 @@ import { RamkaLoopScope } from "../lightbox/galleryOverride.tsx"
 import { inlineAuthoredVariables } from "./authoredStyles.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { useAuthoredStyles, useGroupedAuthoredStyles } from "../hooks/useAuthoredStyles.ts"
+// @ts-ignore Framer cannot resolve local code-file imports.
+import { whenCarouselNear } from "./snapGeometry.ts"
 
 interface LayerProps {
   children?: ReactNode
@@ -190,52 +192,71 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
     const register = scope?.register
     const [viewport, setViewport] = useState<HTMLElement | null>(null)
     const viewportRef = React.useRef<HTMLElement | null>(null)
+    const syncViewportRef = React.useRef<(() => void) | null>(null)
     const forwardedRefCurrent = React.useRef(forwardedRef)
     forwardedRefCurrent.current = forwardedRef
     const [loopEnabled, setLoopEnabled] = useState<boolean | null>(null)
-    const updateViewport = useCallback((element: HTMLElement | null) => {
+    const updateViewportNode = useCallback((element: HTMLElement | null) => {
       if (viewportRef.current === element) return
       viewportRef.current = element
-      React.startTransition(() => setViewport(element))
+      syncViewportRef.current?.()
     }, [])
     const ref = useCallback(
       (node: unknown) => {
         const element = node instanceof HTMLElement ? node : null
-        updateViewport(element)
+        updateViewportNode(element)
         const fwd = forwardedRefCurrent.current
         if (typeof fwd === "function") fwd(node)
         else if (fwd) fwd.current = node
       },
-      [updateViewport],
+      [updateViewportNode],
     )
     const probe = useCallback(
       (node: HTMLSpanElement | null) => {
         const element = node?.parentElement
-        if (element) updateViewport(element)
+        if (element) updateViewportNode(element)
       },
-      [updateViewport],
+      [updateViewportNode],
     )
     useEffect(() => {
-      if (!viewport || !register) return
-      register(viewport)
+      let cleanup: (() => void) | undefined
+      const sync = () => {
+        cleanup?.()
+        cleanup = undefined
+        const el = viewportRef.current
+        if (!el) {
+          setViewport((prev) => (prev === null ? prev : null))
+          return
+        }
+        const configure = (event: Event) => {
+          const enabled = (event as CustomEvent<boolean>).detail
+          setLoopEnabled((prev) => (prev === enabled ? prev : enabled))
+        }
+        const marked = el.hasAttribute("data-kniff-react-loop")
+        el.setAttribute("data-kniff-react-loop", "")
+        el.addEventListener("kniff-loop-render", configure)
+        let registered = false
+        const stopWaiting = whenCarouselNear(el, () => {
+          registered = true
+          setViewport((prev) => (prev === el ? prev : el))
+          register?.(el)
+        })
+        cleanup = () => {
+          stopWaiting()
+          el.removeEventListener("kniff-loop-render", configure)
+          if (!marked) el.removeAttribute("data-kniff-react-loop")
+          if (registered) {
+            register?.((current: HTMLElement | null) => (current === el ? null : current))
+          }
+        }
+      }
+      syncViewportRef.current = sync
+      sync()
       return () => {
-        register((current: HTMLElement | null) => (current === viewport ? null : current))
+        syncViewportRef.current = null
+        cleanup?.()
       }
-    }, [viewport, register])
-    useIsomorphicLayoutEffect(() => {
-      if (!viewport) return
-      const configure = (event: Event) => {
-        const enabled = (event as CustomEvent<boolean>).detail
-        React.startTransition(() => setLoopEnabled(enabled))
-      }
-      const marked = viewport.hasAttribute("data-kniff-react-loop")
-      viewport.setAttribute("data-kniff-react-loop", "")
-      viewport.addEventListener("kniff-loop-render", configure)
-      return () => {
-        viewport.removeEventListener("kniff-loop-render", configure)
-        if (!marked) viewport.removeAttribute("data-kniff-react-loop")
-      }
-    }, [viewport])
+    }, [register])
     const styledProps = {
       ...props,
       ref,

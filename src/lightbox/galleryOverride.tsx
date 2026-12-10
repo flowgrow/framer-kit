@@ -117,20 +117,18 @@ function createGalleryOverride<P extends object>(
         if (!ops.size) return
         const snapshot = Array.from(ops.entries())
         ops.clear()
-        React.startTransition(() => {
-          updateItems((current) => {
-            let next = current
-            for (const [id, media] of snapshot) {
-              if (media === null) {
-                if (next.some((item) => item.id === id)) {
-                  next = next.filter((item) => item.id !== id)
-                }
-              } else {
-                next = upsertMedia(next, media)
+        updateItems((current) => {
+          let next = current
+          for (const [id, media] of snapshot) {
+            if (media === null) {
+              if (next.some((item) => item.id === id)) {
+                next = next.filter((item) => item.id !== id)
               }
+            } else {
+              next = upsertMedia(next, media)
             }
-            return next
-          })
+          }
+          return next
         })
       }
       if (typeof requestAnimationFrame === "function") requestAnimationFrame(flush)

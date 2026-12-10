@@ -32,10 +32,10 @@ function navigationOverride<P extends object>(
     }, [])
     const disabled = !viewport || (available !== null && !(available & (direction === 1 ? 2 : 1)))
     React.useEffect(() => {
-      React.startTransition(() => setAvailable((prev) => (prev === null ? prev : null)))
+      setAvailable((prev) => (prev === null ? prev : null))
       if (viewport) {
         return observeNavigation(viewport, (next) => {
-          React.startTransition(() => setAvailable((prev) => (prev === next ? prev : next)))
+          setAvailable((prev) => (prev === next ? prev : next))
         })
       }
     }, [viewport])
@@ -125,10 +125,10 @@ function withKniffCarouselHideNavigation(Component: React.ComponentType<any>): R
     const viewport = scope?.viewport
     const [available, setAvailable] = React.useState(0)
     React.useEffect(() => {
-      React.startTransition(() => setAvailable((prev) => (prev === 0 ? prev : 0)))
+      setAvailable((prev) => (prev === 0 ? prev : 0))
       if (viewport) {
         return observeNavigation(viewport, (next) => {
-          React.startTransition(() => setAvailable((prev) => (prev === next ? prev : next)))
+          setAvailable((prev) => (prev === next ? prev : next))
         })
       }
     }, [viewport])
