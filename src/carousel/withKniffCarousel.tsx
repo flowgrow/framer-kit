@@ -195,7 +195,7 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
     const syncViewportRef = React.useRef<(() => void) | null>(null)
     const forwardedRefCurrent = React.useRef(forwardedRef)
     forwardedRefCurrent.current = forwardedRef
-    const [loopEnabled, setLoopEnabled] = useState<boolean | null>(null)
+    const [loopCopies, setLoopCopies] = useState<number | null>(null)
     const updateViewportNode = useCallback((element: HTMLElement | null) => {
       if (viewportRef.current === element) return
       viewportRef.current = element
@@ -229,8 +229,9 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
           return
         }
         const configure = (event: Event) => {
-          const enabled = (event as CustomEvent<boolean>).detail
-          setLoopEnabled((prev) => (prev === enabled ? prev : enabled))
+          const detail = (event as CustomEvent<boolean | number>).detail
+          const next = typeof detail === "number" ? detail : detail ? 3 : 0
+          setLoopCopies((prev) => (prev === next ? prev : next))
         }
         const marked = el.hasAttribute("data-kniff-react-loop")
         el.setAttribute("data-kniff-react-loop", "")
@@ -282,7 +283,12 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
       [id, boundarySelector, viewportSelector, viewport],
     )
     const hasEdgeMarks = firstValidIndex >= 0 && lastValidIndex > firstValidIndex
-    const cycles = children.length < 2 || loopEnabled === false ? [0] : loopEnabled ? [-3, -2, -1, 0, 1, 2, 3] : [-1, 0]
+    const cycles =
+      children.length < 2 || loopCopies === 0
+        ? [0]
+        : loopCopies && loopCopies > 0
+          ? Array.from({ length: loopCopies * 2 + 1 }, (_, i) => i - loopCopies)
+          : [-1, 0]
     return (
       <CarouselContext.Provider value={contextValue}>
         {React.createElement(
@@ -291,7 +297,7 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
             ...styledProps,
             "data-kniff-react-loop": "",
             ...(hasEdgeMarks ? { "data-kniff-edge-marked": "" } : {}),
-            ...(loopEnabled ? { "data-kniff-has-loop-copies": "" } : {}),
+            ...(loopCopies && loopCopies > 0 ? { "data-kniff-has-loop-copies": "" } : {}),
           } as P,
           cycles.map((cycle) => {
             const slides = children.map((child, index) => {
@@ -326,7 +332,7 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
               >
                 {slides}
               </span>
-            ) : loopEnabled === null ? (
+            ) : loopCopies === null ? (
               <RamkaLoopScope
                 key={cycle}
                 data-kniff-ssr-loop-copy=""

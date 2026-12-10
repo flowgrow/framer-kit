@@ -54,6 +54,14 @@ export function useReactLoop(
       const slides = slideBoxes(originalCycle)
       const first = slides[0]
       if (!first || slides.length < 2) return false
+      const last = slides[slides.length - 1]!
+      const firstBox = slideRect(scroller, first)
+      const lastBox = slideRect(scroller, last)
+      const cycleSpan = Math.max(1, lastBox.left + lastBox.width - firstBox.left)
+      const copiesPerSide =
+        scroller.clientWidth > 0
+          ? Math.min(3, Math.max(1, Math.ceil((scroller.clientWidth * 2.5) / cycleSpan)))
+          : 2
       if (!clearStartup && !scroller.querySelector(":scope > [data-kniff-loop-copy]")) {
         // Complete the handoff in the DOM commit that inserts the leading copies.
         const observer = new MutationObserver(() => {
@@ -65,7 +73,7 @@ export function useReactLoop(
         observer.observe(scroller, { childList: true })
         clearStartup = () => observer.disconnect()
       }
-      scroller.dispatchEvent(new CustomEvent("kniff-loop-render", { detail: true }))
+      scroller.dispatchEvent(new CustomEvent("kniff-loop-render", { detail: copiesPerSide }))
       const copies = scroller.querySelectorAll<HTMLElement>(":scope > [data-kniff-loop-copy]")
       if (!copies.length || scroller.hasAttribute("data-kniff-loop")) return false
       clearStartup?.()
