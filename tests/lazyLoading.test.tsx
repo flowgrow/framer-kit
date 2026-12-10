@@ -136,4 +136,42 @@ describe("carousel forceLazyLoad setting", () => {
     expect(copy).toContain('<img src="/2.jpg" loading="lazy" data-slide="s2"/>')
     expect(copy).toContain('<img src="/4.jpg" data-slide="s4"/>')
   })
+
+  it("also patches Framer responsive breakpoint overrides[bp].background", () => {
+    function MockBreakpointWrapper({
+      overrides,
+      children,
+    }: {
+      overrides: Record<string, { background?: { src: string; loading?: string } }>
+      children?: React.ReactElement<{ background?: { src: string; loading?: string } }>
+    }) {
+      return children ? React.cloneElement(children, overrides.desktop ?? {}) : null
+    }
+
+    const html = renderToStaticMarkup(
+      React.createElement(
+        Boundary,
+        null,
+        React.createElement(
+          Viewport,
+          null,
+          React.createElement(
+            MockBreakpointWrapper,
+            { overrides: { desktop: { background: { src: "/bp-0.jpg" } } } },
+            React.createElement(MockFramerImage, { background: { src: "/bp-0.jpg" }, "data-slide": "bp0" }),
+          ),
+          React.createElement(
+            MockBreakpointWrapper,
+            { overrides: { desktop: { background: { src: "/bp-1.jpg" } } } },
+            React.createElement(MockFramerImage, { background: { src: "/bp-1.jpg" }, "data-slide": "bp1" }),
+          ),
+        ),
+        React.createElement(MockSettings, { forceLazyLoad: true, eagerSlides: 1, loop: false }),
+      ),
+    )
+
+    const orig = html.match(/data-kniff-loop-original=""[^>]*>([\s\S]*?)<\/span>/)![1]!
+    expect(orig).toContain('<img src="/bp-0.jpg" data-slide="bp0"/>')
+    expect(orig).toContain('<img src="/bp-1.jpg" loading="lazy" data-slide="bp1"/>')
+  })
 })

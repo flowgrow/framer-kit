@@ -130,16 +130,48 @@ function applyLazyLoading(node: ReactNode, depth = 0): ReactNode {
       },
     }
   }
+  if (p.overrides && typeof p.overrides === "object") {
+    let overridesChanged = false
+    const nextOverrides: Record<string, unknown> = {}
+    for (const [k, ov] of Object.entries(p.overrides as Record<string, unknown>)) {
+      const ovObj = ov && typeof ov === "object" ? (ov as Record<string, unknown>) : null
+      const ovBg =
+        ovObj?.background && typeof ovObj.background === "object"
+          ? (ovObj.background as Record<string, unknown>)
+          : null
+      if (ovObj && ovBg && "src" in ovBg && ovBg.loading !== "lazy") {
+        overridesChanged = true
+        nextOverrides[k] = {
+          ...ovObj,
+          background: {
+            ...ovBg,
+            loading: "lazy",
+            fetchPriority: undefined,
+          },
+        }
+      } else {
+        nextOverrides[k] = ov
+      }
+    }
+    if (overridesChanged) {
+      nextProps = { ...(nextProps ?? {}), overrides: nextOverrides }
+    }
+  }
   const children = p.children as ReactNode
-  if (children !== undefined) {
+  if (isValidElement(children)) {
+    const updated = applyLazyLoading(children, depth + 1)
+    if (updated !== children) {
+      return cloneElement(el, nextProps ?? undefined, updated)
+    }
+  } else if (Array.isArray(children)) {
     let childrenChanged = false
-    const mapped = Children.map(children, (child) => {
+    const mapped = children.map((child) => {
       const updated = applyLazyLoading(child, depth + 1)
       if (updated !== child) childrenChanged = true
       return updated
     })
     if (childrenChanged) {
-      return cloneElement(el, nextProps ?? undefined, mapped)
+      return cloneElement(el, nextProps ?? undefined, ...mapped)
     }
   }
   return nextProps ? cloneElement(el, nextProps) : el
