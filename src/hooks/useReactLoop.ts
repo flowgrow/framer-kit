@@ -11,9 +11,11 @@ export function useReactLoop(
   align: "start" | "center" | "end",
   loop: boolean,
   registeredViewport: HTMLElement | null,
+  waitForRegistered = false,
 ) {
   useLayoutEffect(() => {
     if (!selector) return
+    if (waitForRegistered && !registeredViewport) return
     if (!loop) {
       let frame = 0
       let retry = 0
@@ -63,23 +65,31 @@ export function useReactLoop(
           ? Math.min(3, Math.max(1, Math.ceil((scroller.clientWidth * 2.5) / cycleSpan)))
           : 2
       if (!clearStartup && !scroller.querySelector(":scope > [data-kniff-loop-copy]")) {
-        // Complete the handoff in the DOM commit that inserts the leading copies.
-        const observer = new MutationObserver(() => {
+        // Complete the handoff synchronously in the layout effect (or DOM commit)
+        // that inserts the leading copies so the browser never paints scrollLeft=0.
+        const onMounted = () => {
           if (scroller.querySelector(":scope > [data-kniff-loop-copy]")) {
             cancelAnimationFrame(frame)
             attempt(scroller)
           }
-        })
+        }
+        const observer = new MutationObserver(onMounted)
         observer.observe(scroller, { childList: true })
-        clearStartup = () => observer.disconnect()
+        scroller.addEventListener("kniff-loop-mounted", onMounted)
+        clearStartup = () => {
+          observer.disconnect()
+          scroller.removeEventListener("kniff-loop-mounted", onMounted)
+        }
       }
       scroller.dispatchEvent(new CustomEvent("kniff-loop-render", { detail: copiesPerSide }))
       const copies = scroller.querySelectorAll<HTMLElement>(":scope > [data-kniff-loop-copy]")
       if (!copies.length || scroller.hasAttribute("data-kniff-loop")) return false
       clearStartup?.()
       clearStartup = undefined
-      const previousSnap = scroller.style.scrollSnapType
-      const previousBehavior = scroller.style.scrollBehavior
+      const previousSnap =
+        scroller.style.scrollSnapType === "none" ? "" : scroller.style.scrollSnapType
+      const previousBehavior =
+        scroller.style.scrollBehavior === "auto" ? "" : scroller.style.scrollBehavior
       const previousTransform = scroller.style.transform
 
       scroller.style.scrollSnapType = "none"
@@ -120,7 +130,7 @@ export function useReactLoop(
         scroller.style.scrollBehavior = "auto"
         const isSafari =
           navigator.vendor === "Apple Computer, Inc." && /Safari/.test(navigator.userAgent)
-        if (isSafari) {
+        if (isSafari && Math.abs(scroller.scrollLeft - position) > 1) {
           // Commit overflow changes to reset Safari's stale scroll layer.
           const overflowX = scroller.style.getPropertyValue("overflow-x")
           const priority = scroller.style.getPropertyPriority("overflow-x")
@@ -130,7 +140,7 @@ export function useReactLoop(
           void scroller.offsetWidth
           scroller.style.setProperty("overflow-x", overflowX, priority)
           void scroller.offsetWidth
-        } else {
+        } else if (Math.abs(scroller.scrollLeft - position) > 0.5) {
           scroller.scrollLeft = position
         }
 
@@ -280,5 +290,5 @@ export function useReactLoop(
       clearStartup?.()
       dispose?.()
     }
-  }, [selector, align, loop, registeredViewport, styleRef])
+  }, [selector, align, loop, registeredViewport, waitForRegistered, styleRef])
 }

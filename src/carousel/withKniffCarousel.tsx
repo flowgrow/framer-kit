@@ -23,7 +23,7 @@ import { inlineAuthoredVariables } from "./authoredStyles.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { useAuthoredStyles, useGroupedAuthoredStyles } from "../hooks/useAuthoredStyles.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.
-import { whenCarouselNear } from "./snapGeometry.ts"
+import { slideBoxes, snapPosition, whenCarouselNear } from "./snapGeometry.ts"
 
 interface LayerProps {
   children?: ReactNode
@@ -326,6 +326,19 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
         cleanup?.()
       }
     }, [register])
+    useIsomorphicLayoutEffect(() => {
+      const el = viewportRef.current
+      if (!el || !loopCopies || loopCopies <= 0 || el.hasAttribute("data-kniff-loop")) return
+      // Synchronously align scrollLeft to cycle 0 before the browser paints the
+      // newly inserted leading loop copies (prevents a 1-frame snap flash in Safari).
+      const original = el.querySelector<HTMLElement>(":scope > [data-kniff-loop-original]")
+      const first = original ? slideBoxes(original)[0] : null
+      if (!first) return
+      el.style.scrollSnapType = "none"
+      el.style.scrollBehavior = "auto"
+      el.scrollLeft = snapPosition(el, first)
+      el.dispatchEvent(new Event("kniff-loop-mounted"))
+    }, [loopCopies])
     const styledProps = {
       ...props,
       ref,

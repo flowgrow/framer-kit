@@ -162,7 +162,7 @@ export function CarouselPreviewSettings({
     ownsGroups ? scope?.ssrMeta?.slideInlineStyles : undefined,
   )
   useSlideGroups(styleRef, viewportSelector, registeredViewport, by, align, loop, edgeSpace)
-  useReactLoop(styleRef, viewportSelector, align, loop, registeredViewport)
+  useReactLoop(styleRef, viewportSelector, align, loop, registeredViewport, Boolean(scope))
   useAutoMove({
     styleRef,
     registeredViewport,
