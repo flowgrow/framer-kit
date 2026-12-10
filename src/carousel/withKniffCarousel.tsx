@@ -328,6 +328,14 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
     }, [register])
     useIsomorphicLayoutEffect(() => {
       const el = viewportRef.current
+      if (!el || el.hasAttribute("data-kniff-loop") || el.hasAttribute("data-kniff-has-loop-copies"))
+        return
+      // If Safari snapped scrollLeft while --kniff-slide-width was still 0px on an
+      // SPA mount, reset scrollLeft to 0 synchronously once authored CSS lands.
+      if (el.scrollLeft > 0) el.scrollLeft = 0
+    }, [authored.css])
+    useIsomorphicLayoutEffect(() => {
+      const el = viewportRef.current
       if (!el || !loopCopies || loopCopies <= 0 || el.hasAttribute("data-kniff-loop")) return
       // Synchronously align scrollLeft to cycle 0 before the browser paints the
       // newly inserted leading loop copies (prevents a 1-frame snap flash in Safari).

@@ -1,9 +1,11 @@
 // GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/hooks/useAuthoredStyles.ts — follow AGENTS.md and verify both copies before publishing.
-import { startTransition, useEffect, useId, useRef, useState, type CSSProperties } from "react"
+import { startTransition, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { authoredGroupCSS, authoredVariableCSS, readAuthoredCSS } from "../carousel/authoredStyles.ts"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import type { SlideBy } from "./useSlideGroups.ts"
+
+const useIsomorphicLayoutEffect = typeof document !== "undefined" ? useLayoutEffect : useEffect
 
 export function useAuthoredStyles(
   className: string,
@@ -31,7 +33,7 @@ export function useAuthoredStyles(
       allSlideClassNames,
     )
   })
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     // Skip redundant recomputation on initial hydration when SSR already emitted
     // the exact stylesheet for these classes.
     if (hydratedKeyRef.current === key) {
@@ -40,8 +42,8 @@ export function useAuthoredStyles(
     }
     hydratedKeyRef.current = null
     if (!className) return
-    // Preview/editor styles are inserted before passive effects. Also refresh
-    // when a variant changes the received class. No resize/mutation observer.
+    // On SPA navigations, Framer inserts the new route's <style> before layout
+    // effects; computing authored vars before paint prevents a 1-frame snap shift.
     const next = authoredVariableCSS(
       readAuthoredCSS(),
       className,
@@ -49,7 +51,7 @@ export function useAuthoredStyles(
       firstSlideClassNames,
       allSlideClassNames,
     )
-    if (next) startTransition(() => setCSS((prev) => (prev === next ? prev : next)))
+    if (next) setCSS((prev) => (prev === next ? prev : next))
   }, [key, className, slideClassNames, firstSlideClassNames, allSlideClassNames])
   return { id, css }
 }
