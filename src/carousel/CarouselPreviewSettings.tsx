@@ -13,7 +13,7 @@ import { useAutoMove } from "../hooks/useAutoMove.ts"
 import type { KniffCarouselSettingsProps } from "./KniffCarouselSettings.tsx"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { cssTransform, previousSlideEffect, slideBoxes, snapPosition, whenCarouselNear } from "./snapGeometry.ts"
-import { useContext, useLayoutEffect, useRef, useState } from "react"
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 
 const CAROUSEL_BASE_CSS = `
 div[data-framer-name]:has(> style[data-kniff-preview-settings]),
@@ -115,9 +115,30 @@ export function CarouselPreviewSettings({
   autoMoveDirection = "left",
   autoMoveStopOnInteraction = false,
   autoMoveStopOnLastSlide = false,
+  forceLazyLoad = false,
+  eagerSlides = 0,
 }: KniffCarouselSettingsProps) {
   const styleRef = useRef<HTMLStyleElement>(null)
   const scope = useContext(CarouselContext) as any
+  const normalizedEager = Math.max(0, Math.floor(Number(eagerSlides) || 0))
+  if (scope?.ssrMeta) {
+    scope.ssrMeta.lazyConfig = {
+      forceLazyLoad: Boolean(forceLazyLoad),
+      eagerSlides: normalizedEager,
+      align,
+      loop,
+    }
+  }
+  const setLazyConfig = scope?.setLazyConfig
+  useEffect(() => {
+    if (!setLazyConfig) return
+    setLazyConfig({
+      forceLazyLoad: Boolean(forceLazyLoad),
+      eagerSlides: normalizedEager,
+      align,
+      loop,
+    })
+  }, [setLazyConfig, forceLazyLoad, normalizedEager, align, loop])
   const viewportSelector =
     scope?.viewportSelector ?? (containerID.trim() ? target(containerID) : "")
   const boundary = scope?.boundarySelector ?? "body"

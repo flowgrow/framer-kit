@@ -119,6 +119,8 @@ export interface KniffCarouselSettingsProps {
   slideByAuto?: boolean
   fullBleed?: boolean
   edgeSpace?: boolean
+  forceLazyLoad?: boolean
+  eagerSlides?: number
 }
 
 /**
@@ -341,6 +343,23 @@ export const kniffCarouselSettingsPropertyControls = {
     defaultValue: true,
     hidden: (props) => props.loop !== false,
     description: "Makes sure, first and last slide also have enough space for snap alignment",
+  },
+  forceLazyLoad: {
+    title: "Lazy Load Images",
+    type: ControlType.Boolean,
+    defaultValue: false,
+    description: "Force loading='lazy' on slide images so offscreen slides wait until near the viewport",
+  },
+  eagerSlides: {
+    title: "Eager Slides",
+    type: ControlType.Number,
+    defaultValue: 0,
+    min: 0,
+    max: 12,
+    step: 1,
+    displayStepper: true,
+    hidden: (props) => props.forceLazyLoad !== true,
+    description: "Number of initial slides to keep eager for LCP (0 lazy-loads all slides)",
   },
 } satisfies PropertyControls<KniffCarouselSettingsProps>
 

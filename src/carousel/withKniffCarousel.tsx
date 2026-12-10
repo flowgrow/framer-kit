@@ -109,6 +109,42 @@ function collectSlideClassNames(
   }
 }
 
+function applyLazyLoading(node: ReactNode, depth = 0): ReactNode {
+  if (!isValidElement(node) || depth > 5) return node
+  const el = node as ReactElement<Record<string, unknown>>
+  const p = el.props
+  let nextProps: Record<string, unknown> | null = null
+  if (el.type === "img" && p.loading !== "lazy") {
+    nextProps = { loading: "lazy" }
+  } else if (
+    p.background &&
+    typeof p.background === "object" &&
+    "src" in (p.background as Record<string, unknown>) &&
+    (p.background as Record<string, unknown>).loading !== "lazy"
+  ) {
+    nextProps = {
+      background: {
+        ...(p.background as Record<string, unknown>),
+        loading: "lazy",
+        fetchPriority: undefined,
+      },
+    }
+  }
+  const children = p.children as ReactNode
+  if (children !== undefined) {
+    let childrenChanged = false
+    const mapped = Children.map(children, (child) => {
+      const updated = applyLazyLoading(child, depth + 1)
+      if (updated !== child) childrenChanged = true
+      return updated
+    })
+    if (childrenChanged) {
+      return cloneElement(el, nextProps ?? undefined, mapped)
+    }
+  }
+  return nextProps ? cloneElement(el, nextProps) : el
+}
+
 function markEdgeElement(node: ReactNode, attrs: Record<string, string>, depth = 0): ReactNode {
   if (!isValidElement(node) || depth > 4) return node
   const el = node as ReactElement<Record<string, unknown>>
@@ -282,6 +318,22 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
       }),
       [id, boundarySelector, viewportSelector, viewport],
     )
+    const lazyConfig = scope?.lazyConfig ?? scope?.ssrMeta?.lazyConfig
+    const forceLazyLoad = Boolean(lazyConfig?.forceLazyLoad)
+    const eagerSlides = lazyConfig?.eagerSlides ?? 0
+    const keepLastEager = Boolean(
+      forceLazyLoad &&
+      eagerSlides > 0 &&
+      lazyConfig?.loop !== false &&
+      lazyConfig?.align !== "start",
+    )
+    const validSlideOrder = new Map<number, number>()
+    let validCount = 0
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]
+      if (!isValidElement(child) || isIgnoredSlideElement(child)) continue
+      validSlideOrder.set(i, validCount++)
+    }
     const hasEdgeMarks = firstValidIndex >= 0 && lastValidIndex > firstValidIndex
     const cycles =
       children.length < 2 || loopCopies === 0
@@ -306,6 +358,19 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
                 key: `${cycle}:${child.key ?? index}`,
                 ...(cycle ? { ref: null, id: undefined, tabIndex: -1 } : {}),
               })
+              const slideOrd = validSlideOrder.get(index)
+              const isPeekingLast =
+                keepLastEager && slideOrd !== undefined && slideOrd === validCount - 1
+              const shouldLazy =
+                cycle !== 0
+                  ? !(cycle === -1 && loopCopies === null && isPeekingLast)
+                  : forceLazyLoad &&
+                    slideOrd !== undefined &&
+                    slideOrd >= eagerSlides &&
+                    !isPeekingLast
+              if (shouldLazy) {
+                next = applyLazyLoading(next) as ReactElement<Record<string, unknown>>
+              }
               if (cycle === 0 && isIgnoredSlideElement(child)) {
                 next = markEdgeElement(next, { "data-kniff-ignore-slide": "" }) as ReactElement<
                   Record<string, unknown>
