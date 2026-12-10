@@ -1,6 +1,8 @@
 // GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/lightbox/triggerOverride.tsx — follow AGENTS.md and verify both copies before publishing.
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { CarouselContext } from "../carousel/carouselContext.tsx"
+// @ts-ignore Framer cannot resolve local code-file imports.
+import { whenCarouselNear } from "../carousel/snapGeometry.ts"
 // @ts-ignore Remote ESM module has no Framer TypeScript declarations.
 import * as Lightbox from "https://cdn.jsdelivr.net/gh/flowgrow/ramka@1fc1f3f47fec00aff45e721f7627a20b1efdfccd/companion-dist/lightbox.mjs"
 import * as React from "react"
@@ -14,7 +16,6 @@ import {
   useId,
   useLayoutEffect,
   useRef,
-  useState,
 } from "react"
 
 // @ts-ignore Framer cannot resolve local code-file imports.
@@ -50,12 +51,24 @@ function createTriggerOverride<P extends object>(
   // Framer layers can retain the first callback ref across renders. Relay
   // the mounted node when Ramka supplies a new index-specific trigger ref.
   const TriggerLayer = forwardRef<unknown, P & {
-    kitTriggerNode: HTMLElement | null
     kitLayerRef: React.ForwardedRef<unknown>
   }>((props, ramkaRef) => {
-    const { kitTriggerNode, kitLayerRef, ...layerProps } = props
-    React.useImperativeHandle(ramkaRef, () => kitTriggerNode, [kitTriggerNode])
-    return renderComponent(Component, layerProps as unknown as P, kitLayerRef)
+    const { kitLayerRef, ...layerProps } = props
+    const nodeRef = useRef<unknown>(null)
+    const ramkaRefCurrent = useRef(ramkaRef)
+    ramkaRefCurrent.current = ramkaRef
+    const layerRefCurrent = useRef(kitLayerRef)
+    layerRefCurrent.current = kitLayerRef
+    const combinedRef = useCallback((node: unknown) => {
+      nodeRef.current = node
+      assignRef(layerRefCurrent.current, node)
+      assignRef(ramkaRefCurrent.current, node)
+    }, [])
+    useLayoutEffect(() => {
+      if (nodeRef.current != null) assignRef(ramkaRef, nodeRef.current)
+      return () => assignRef(ramkaRef, null)
+    }, [ramkaRef])
+    return renderComponent(Component, layerProps as unknown as P, combinedRef)
   })
 
   const Override = forwardRef<unknown, P>((props, forwardedRef) => {
@@ -65,7 +78,10 @@ function createTriggerOverride<P extends object>(
     const registerTrigger = gallery?.registerTrigger
     const refreshTrigger = gallery?.refreshTrigger
     const triggerId = useId()
-    const [element, setElement] = useState<HTMLElement | null>(null)
+    const elementRef = useRef<HTMLElement | null>(null)
+    const forwardedRefCurrent = useRef(forwardedRef)
+    forwardedRefCurrent.current = forwardedRef
+    const syncRef = useRef<(() => void) | null>(null)
     const triggerStateRef = useRef<{
       imageRef: (node: HTMLImageElement | null) => void
       morphRef: (node: HTMLElement | null) => void
@@ -79,60 +95,88 @@ function createTriggerOverride<P extends object>(
     const item = gallery?.items[position]
     const index = position >= 0 ? position : -1 - registrationIndex
 
-    const mergedRef = useCallback(
-      (node: unknown) => {
-        const nextElement = node instanceof HTMLElement ? node : null
-        React.startTransition(() => setElement(nextElement))
-        assignRef(forwardedRef, node)
-      },
-      [forwardedRef],
-    )
+    const mergedRef = useCallback((node: unknown) => {
+      const nextElement = node instanceof HTMLElement ? node : null
+      const changed = elementRef.current !== nextElement
+      elementRef.current = nextElement
+      assignRef(forwardedRefCurrent.current, node)
+      if (changed) syncRef.current?.()
+    }, [])
 
     useEffect(() => {
-      if (!registerTrigger || !refreshTrigger || !element) return
-      // Hidden SSR loop copies are never interactive; skip registration and observers.
-      if (element.closest("[data-kniff-ssr-loop-copy]")) return
+      if (!registerTrigger || !refreshTrigger) return
+      let cleanup: (() => void) | undefined
+      const sync = () => {
+        cleanup?.()
+        cleanup = undefined
+        const element = elementRef.current
+        if (!element) return
+        // Hidden SSR loop copies are never interactive; skip registration and observers.
+        if (element.closest("[data-kniff-ssr-loop-copy]")) return
 
-      const unregister = registerTrigger(triggerId, registrationIndex, element, viewport)
-      const refresh = () => refreshTrigger(triggerId, registrationIndex, element, viewport)
-      const observer = typeof MutationObserver !== "undefined" ? new MutationObserver(refresh) : null
-      observer?.observe(element, {
-        subtree: true,
-        childList: true,
-        characterData: true,
-        attributes: true,
-        attributeFilter: [
-          "src",
-          "srcset",
-          "sizes",
-          "alt",
-          "style",
-          "class",
-          "data-kniff-lightbox-caption",
-        ],
-      })
-      element.addEventListener("load", refresh, true)
-      element.addEventListener("kniff-lightbox-content-change", refresh)
+        let stopRegistration: (() => void) | undefined
+        const attach = () => {
+          const unregister = registerTrigger(triggerId, registrationIndex, element, viewport)
+          const refresh = () => refreshTrigger(triggerId, registrationIndex, element, viewport)
+          const observer = typeof MutationObserver !== "undefined" ? new MutationObserver(refresh) : null
+          observer?.observe(element, {
+            subtree: true,
+            childList: true,
+            characterData: true,
+            attributes: true,
+            attributeFilter: [
+              "src",
+              "srcset",
+              "sizes",
+              "alt",
+              "style",
+              "class",
+              "data-kniff-lightbox-caption",
+            ],
+          })
+          element.addEventListener("load", refresh, true)
+          element.addEventListener("kniff-lightbox-content-change", refresh)
+          stopRegistration = () => {
+            observer?.disconnect()
+            element.removeEventListener("load", refresh, true)
+            element.removeEventListener("kniff-lightbox-content-change", refresh)
+            unregister?.()
+          }
+        }
 
-      return () => {
-        observer?.disconnect()
-        element.removeEventListener("load", refresh, true)
-        element.removeEventListener("kniff-lightbox-content-change", refresh)
-        unregister?.()
+        const carouselTarget = viewport ?? element.closest<HTMLElement>("[data-kniff-viewport]")
+        if (carouselTarget) {
+          const stopWaiting = whenCarouselNear(carouselTarget, attach)
+          cleanup = () => {
+            stopWaiting()
+            stopRegistration?.()
+          }
+        } else {
+          attach()
+          cleanup = () => {
+            stopRegistration?.()
+          }
+        }
       }
-    }, [element, registrationIndex, registerTrigger, refreshTrigger, triggerId, viewport])
+      syncRef.current = sync
+      sync()
+      return () => {
+        syncRef.current = null
+        cleanup?.()
+      }
+    }, [registrationIndex, registerTrigger, refreshTrigger, triggerId, viewport])
 
     useLayoutEffect(() => {
       const triggerState = triggerStateRef.current
       if (!triggerState) return
       triggerState.imageRef(item?.slots?.content ? null : (item?.imageElement ?? null))
-      triggerState.morphRef(item?.slots?.content ? null : (item?.morphElement ?? element))
+      triggerState.morphRef(item?.slots?.content ? null : (item?.morphElement ?? elementRef.current))
 
       return () => {
         triggerState.imageRef(null)
         triggerState.morphRef(null)
       }
-    }, [element, item, index])
+    }, [item, index])
 
     if (!gallery) {
       return renderComponent(Component, props as unknown as P, forwardedRef)
@@ -158,7 +202,7 @@ function createTriggerOverride<P extends object>(
           event.preventDefault()
           event.currentTarget.click()
         }}
-        render={React.createElement(TriggerLayer, { ...props, kitTriggerNode: element, kitLayerRef: mergedRef } as React.ComponentProps<typeof TriggerLayer>)}
+        render={React.createElement(TriggerLayer, { ...props, kitLayerRef: mergedRef } as React.ComponentProps<typeof TriggerLayer>)}
       >
         {(state: {
           imageRef: (node: HTMLImageElement | null) => void

@@ -7,7 +7,7 @@ import {
     RenderTarget,
     type PropertyControls,
 } from "framer"
-import { useContext, useEffect } from "react"
+import { useContext, useEffect, useState } from "react"
 
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { RamkaGalleryContext } from "./context.ts"
@@ -117,13 +117,15 @@ function RenderedSettings(props: RamkaSettingsProps) {
         ensureRamkaWrapperStyle()
     }, [])
 
-    const hasSharedWrapperStyle =
-        typeof document !== "undefined" &&
-        Boolean(
-            document.querySelector(
-                "style[data-kniff-carousel-base],style[data-kniff-ramka-wrapper-head]"
+    const [hasSharedWrapperStyle] = useState(
+        () =>
+            typeof document !== "undefined" &&
+            Boolean(
+                document.querySelector(
+                    "style[data-kniff-carousel-base],style[data-kniff-ramka-wrapper-head]"
+                )
             )
-        )
+    )
 
     return (
         <>

@@ -1,7 +1,7 @@
 // GitHub mirror: https://github.com/flowgrow/framer-kit/blob/main/src/SettingsDebug.tsx — follow AGENTS.md and verify both copies before publishing.
 import { useContext, type CSSProperties } from "react"
 // @ts-ignore Framer cannot resolve local code-file imports.
-import { CarouselSettingsSnapshot } from "./carousel/carouselContext.tsx"
+import { CarouselSettingsSnapshot, enableSettingsDebug } from "./carousel/carouselContext.tsx"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { RamkaGalleryContext } from "./lightbox/context.ts"
 
@@ -11,6 +11,7 @@ import { RamkaGalleryContext } from "./lightbox/context.ts"
  * @framerIntrinsicWidth 480
  */
 export default function SettingsDebug({ style }: { style?: CSSProperties }) {
+    enableSettingsDebug()
     const carousel = useContext(CarouselSettingsSnapshot)
     const gallery = useContext(RamkaGalleryContext)
     const settings = {

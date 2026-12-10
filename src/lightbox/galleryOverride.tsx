@@ -146,19 +146,16 @@ function createGalleryOverride<P extends object>(
     const triggerIndicesRef = useRef(new Map<string, number>())
     const nextTriggerIndexRef = useRef(0)
     const [ownConfig, updateConfig] = useState<RamkaGalleryConfig>(defaultRamkaGalleryConfig)
-    const setConfig = useCallback(
-      (next: React.SetStateAction<RamkaGalleryConfig>) =>
-        React.startTransition(() =>
-          updateConfig((prev) => {
-            const resolved = typeof next === "function" ? next(prev) : next
-            if (resolved === prev) return prev
-            const keys = Object.keys(resolved) as (keyof RamkaGalleryConfig)[]
-            if (keys.every((k) => prev[k] === resolved[k])) return prev
-            return resolved
-          }),
-        ),
-      [],
-    )
+    const ownConfigRef = useRef<RamkaGalleryConfig>(defaultRamkaGalleryConfig)
+    const setConfig = useCallback((next: React.SetStateAction<RamkaGalleryConfig>) => {
+      const prev = ownConfigRef.current
+      const resolved = typeof next === "function" ? next(prev) : next
+      if (resolved === prev) return
+      const keys = Object.keys(resolved) as (keyof RamkaGalleryConfig)[]
+      if (keys.every((k) => prev[k] === resolved[k])) return
+      ownConfigRef.current = resolved
+      React.startTransition(() => updateConfig(resolved))
+    }, [])
 
     const config = inheritConfig && parentGallery ? parentGallery.config : ownConfig
 

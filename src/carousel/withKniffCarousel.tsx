@@ -189,20 +189,32 @@ function withKniffCarousel<P extends object>(Component: ComponentType<P>): Compo
     )
     const register = scope?.register
     const [viewport, setViewport] = useState<HTMLElement | null>(null)
+    const viewportRef = React.useRef<HTMLElement | null>(null)
+    const forwardedRefCurrent = React.useRef(forwardedRef)
+    forwardedRefCurrent.current = forwardedRef
     const [loopEnabled, setLoopEnabled] = useState<boolean | null>(null)
+    const updateViewport = useCallback((element: HTMLElement | null) => {
+      if (viewportRef.current === element) return
+      viewportRef.current = element
+      React.startTransition(() => setViewport(element))
+    }, [])
     const ref = useCallback(
       (node: unknown) => {
         const element = node instanceof HTMLElement ? node : null
-        React.startTransition(() => setViewport(element))
-        if (typeof forwardedRef === "function") forwardedRef(node)
-        else if (forwardedRef) forwardedRef.current = node
+        updateViewport(element)
+        const fwd = forwardedRefCurrent.current
+        if (typeof fwd === "function") fwd(node)
+        else if (fwd) fwd.current = node
       },
-      [forwardedRef],
+      [updateViewport],
     )
-    const probe = useCallback((node: HTMLSpanElement | null) => {
-      const element = node?.parentElement
-      if (element) React.startTransition(() => setViewport(element))
-    }, [])
+    const probe = useCallback(
+      (node: HTMLSpanElement | null) => {
+        const element = node?.parentElement
+        if (element) updateViewport(element)
+      },
+      [updateViewport],
+    )
     useEffect(() => {
       if (!viewport || !register) return
       register(viewport)

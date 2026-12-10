@@ -6,7 +6,7 @@ import { CarouselCanvasSettings } from "./CarouselCanvasSettings.tsx"
 // @ts-ignore Framer cannot resolve local code-file imports.
 import { CarouselPreviewSettings } from "./CarouselPreviewSettings.tsx"
 // @ts-ignore Framer cannot resolve local code-file imports.
-import { SetCarouselSettingsSnapshot } from "./carouselContext.tsx"
+import { isSettingsDebugEnabled, SetCarouselSettingsSnapshot } from "./carouselContext.tsx"
 import { useEffect, useContext, type CSSProperties } from "react"
 import { addPropertyControls, ControlType, RenderTarget, type PropertyControls } from "framer"
 
@@ -133,7 +133,7 @@ export function KniffCarouselSettings(props: KniffCarouselSettingsProps) {
     React.SetStateAction<string | null>
   > | null
   const snapshot =
-    setSnapshot && !gallery?.isLoopCopy
+    setSnapshot && !gallery?.isLoopCopy && isSettingsDebugEnabled()
       ? JSON.stringify(
           Object.fromEntries(
             Object.entries(kniffCarouselSettingsPropertyControls).map(([key, control]) => [

@@ -20,11 +20,23 @@ interface CarouselScope {
   ssrMeta?: CarouselSSRMeta
 }
 
-function sharedContext<T>(key: string, defaultValue: T): React.Context<T> {
+function sharedValue<T>(key: string, create: () => T): T {
   const sym = Symbol.for(key)
-  const store = globalThis as Record<symbol, React.Context<T> | undefined>
-  if (!store[sym]) store[sym] = React.createContext<T>(defaultValue)
+  const store = globalThis as Record<symbol, T | undefined>
+  if (!store[sym]) store[sym] = create()
   return store[sym]!
+}
+
+function sharedContext<T>(key: string, defaultValue: T): React.Context<T> {
+  return sharedValue(key, () => React.createContext<T>(defaultValue))
+}
+
+const settingsDebugState = sharedValue("kniff.settingsDebugState", () => ({ enabled: false }))
+export function isSettingsDebugEnabled(): boolean {
+  return settingsDebugState.enabled
+}
+export function enableSettingsDebug(): void {
+  settingsDebugState.enabled = true
 }
 
 export const CarouselContext = sharedContext<CarouselScope | null>("kniff.CarouselContext", null)
@@ -44,6 +56,7 @@ function withKniffContextBoundary<P extends object>(
   const Override = React.forwardRef<unknown, P>((props, ref) => {
     const renderId = React.useId()
     const [viewport, setViewport] = React.useState<HTMLElement | null>(null)
+    const viewportRef = React.useRef<HTMLElement | null>(null)
     // Only switch to a mounted selector when hydration left a mismatched DOM ID
     // (e.g. Framer responsive ssr-variant switching), avoiding redundant <style> rewrites.
     const needsMountedId = Boolean(
@@ -51,11 +64,18 @@ function withKniffContextBoundary<P extends object>(
     )
     const id = needsMountedId ? `${renderId}-mounted` : renderId
     const [settings, setSettings] = React.useState<string | null>(null)
+    const settingsRef = React.useRef<string | null>(null)
     const register = React.useCallback((next: React.SetStateAction<HTMLElement | null>) => {
-      React.startTransition(() => setViewport(next))
+      const resolved = typeof next === "function" ? next(viewportRef.current) : next
+      if (resolved === viewportRef.current) return
+      viewportRef.current = resolved
+      React.startTransition(() => setViewport(resolved))
     }, [])
     const updateSettings = React.useCallback((next: React.SetStateAction<string | null>) => {
-      React.startTransition(() => setSettings(next))
+      const resolved = typeof next === "function" ? next(settingsRef.current) : next
+      if (resolved === settingsRef.current) return
+      settingsRef.current = resolved
+      React.startTransition(() => setSettings(resolved))
     }, [])
     const ssrMeta = React.useRef<CarouselSSRMeta>({}).current
     const scope = React.useMemo(
